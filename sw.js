@@ -1,5 +1,5 @@
 /* 喵上岸 28考研工作台 — Service Worker（离线缓存 + 安装支持） */
-const CACHE = 'kaoyan28-v55';   // v1.53r⑮：倒计时+1、重复计划搜索、硬件返回、例句短句、AI直连 DeepSeek/中转站。data-en.js/styles.css network-first。
+const CACHE = 'kaoyan28-v56';   // v1.53r⑯：API路径统一 /v1/chat/completions、四个输入框加宽、折叠标题字体对齐、例句译文12px。data-en.js/styles.css network-first。
 
 const ASSETS = [
   './',

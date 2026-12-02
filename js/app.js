@@ -984,7 +984,7 @@
       majorFavs: { points: [], choice: [], judge: [], short: [] },  // 专业课收藏（知识点/选择题/判断题/简答题）
       weekReviews: [],
       monthReviews: [],
-      settings: { en: '1', math: '1', books: [], periodHidden: false, aiProxyUrl: '', aiModel: 'deepseek-chat', aiProxyToken: '', aiBaseUrl: '', aiApiPath: '/chat/completions', aiApiKey: '' },
+      settings: { en: '1', math: '1', books: [], periodHidden: false, aiProxyUrl: '', aiModel: 'deepseek-chat', aiProxyToken: '', aiBaseUrl: '', aiApiPath: '/v1/chat/completions', aiApiKey: '' },
       modeCounts: {
         enRead: { easy: 2, hard: 5 },
         enTrans: { easy: 3, hard: 3 },
@@ -1130,6 +1130,10 @@
       aiAutoDay: (s.aiAutoDay && typeof s.aiAutoDay === 'object' && !Array.isArray(s.aiAutoDay)) ? s.aiAutoDay : {},
       weekReviews: s.weekReviews || [], monthReviews: s.monthReviews || {},
     });
+    // v1.53r⑯：旧存档里保存的旧默认路径升级为 /v1/chat/completions（自定义路径不动）。
+    if (/^\/?chat\/completions$/i.test(String(merged.settings.aiApiPath || '').trim())) {
+      merged.settings.aiApiPath = '/v1/chat/completions';
+    }
     // 备忘录：旧版单条 store.memo（string）迁移到文件夹结构（migrate 在 load 时调用，uid 尚未初始化，故用本地 genId）
     // v1.53d 关键修复：迁移完成后必须删除旧字段 memo！否则旧字符串一直留在存档里，
     // 每次启动 load() 都会重新走迁移分支，把用户后来新增的 memos / 自建文件夹整体重置清空
@@ -5721,8 +5725,8 @@
   }
   function buildAiApiUrl(base, apiPath) {
     const b = String(base || '').trim().replace(/\/+$/, '');
-    let p = String(apiPath || '/chat/completions').trim();
-    if (!p) p = '/chat/completions';
+    let p = String(apiPath || '/v1/chat/completions').trim();
+    if (!p) p = '/v1/chat/completions';
     if (p.charAt(0) !== '/') p = '/' + p;
     return b + p;
   }
@@ -7124,7 +7128,7 @@
       : '当前：未配置，AI 不可用';
     const box = document.getElementById('aiProxyCard');
     if (!box) return;
-    const preview = buildAiApiUrl(s.aiBaseUrl || 'https://api.deepseek.com', s.aiApiPath || '/chat/completions');
+    const preview = buildAiApiUrl(s.aiBaseUrl || 'https://api.deepseek.com', s.aiApiPath || '/v1/chat/completions');
     box.innerHTML = `
       <div class="set-line col"><span>接入方式</span>
         <div class="btn-row">
@@ -7136,7 +7140,7 @@
         <input id="aiBaseUrl" type="url" placeholder="https://api.deepseek.com" value="${esc(s.aiBaseUrl || '')}">
       </div>
       <div class="set-line col"><span>API 路径</span>
-        <input id="aiApiPath" type="text" placeholder="/chat/completions" value="${esc(s.aiApiPath || '/chat/completions')}">
+        <input id="aiApiPath" type="text" placeholder="/v1/chat/completions" value="${esc(s.aiApiPath || '/v1/chat/completions')}">
       </div>
       <div class="hint" id="aiApiPreview">预览：${esc(preview)}</div>
       <div class="set-line col"><span>API 密钥</span>
@@ -7147,7 +7151,7 @@
       </div>
       <div class="hint">DeepSeek 官方目前用 <b>deepseek-flash</b>（或 deepseek-v4-pro）；中转站按平台给的模型名填。密钥只保存在本机存档，不会写进安装包。</div>
       <details>
-        <summary>旧版自建 Worker 代理（不用可展开）</summary>
+        <summary>旧版自建 Worker 代理（不用可收起）</summary>
         <div class="set-line col"><span>Worker 地址</span>
           <input id="aiProxyUrl" type="url" placeholder="https://你的代理域名" value="${esc(s.aiProxyUrl || '')}">
         </div>
@@ -7167,7 +7171,7 @@
       if (el) el.onchange = () => { fn(el.value.trim()); save(); renderAiProxyCard(); };
     };
     bind('aiBaseUrl', (v) => { s.aiBaseUrl = v; });
-    bind('aiApiPath', (v) => { s.aiApiPath = v || '/chat/completions'; });
+    bind('aiApiPath', (v) => { s.aiApiPath = v || '/v1/chat/completions'; });
     bind('aiApiKey', (v) => { s.aiApiKey = v; });
     bind('aiModel', (v) => { s.aiModel = v || 'deepseek-flash'; });
     bind('aiProxyUrl', (v) => { s.aiProxyUrl = v; });
@@ -7177,13 +7181,13 @@
     });
     const presetDs = document.getElementById('aiPresetDeepSeek');
     if (presetDs) presetDs.onclick = () => {
-      s.aiBaseUrl = 'https://api.deepseek.com'; s.aiApiPath = '/chat/completions';
+      s.aiBaseUrl = 'https://api.deepseek.com'; s.aiApiPath = '/v1/chat/completions';
       s.aiModel = 'deepseek-flash'; s.aiProxyUrl = '';
       save(); renderAiProxyCard(); toast('已填入 DeepSeek 官方接口');
     };
     const presetRelay = document.getElementById('aiPresetRelay');
     if (presetRelay) presetRelay.onclick = () => {
-      s.aiApiPath = '/chat/completions';
+      s.aiApiPath = '/v1/chat/completions';
       if (!s.aiModel || s.aiModel === 'deepseek-chat') s.aiModel = 'deepseek-chat';
       save(); renderAiProxyCard(); toast('请填写中转站的 API 主机和密钥');
     };

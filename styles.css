@@ -307,7 +307,7 @@ input,textarea,select{-webkit-appearance:none;appearance:none}
 .wc-m{font-size:15px;font-weight:800;color:var(--brand);margin-top:11px;min-height:22px}
 .wc-e{font-size:12px;color:var(--ink2);font-style:italic;margin-top:7px;line-height:1.6}
 /* v1.53r⑮：例句中文翻译此前没有专属样式，按容器默认字号显示偏大；单独收小。 */
-.wc-et{font-size:11px;color:var(--ink3);margin-top:3px;line-height:1.5}
+.wc-et{font-size:12px;color:var(--ink3);margin-top:3px;line-height:1.5}
 .wc-hide{filter:blur(7px);transition:filter .25s;user-select:none}
 .wc-tip{font-size:10.5px;color:var(--ink3);margin-top:11px;font-weight:600;height:34px;display:flex;align-items:center;justify-content:center}
 .word-nav{display:flex;gap:8px;margin-top:11px}
@@ -800,6 +800,9 @@ textarea{width:100%;border-radius:13px;background:rgba(46,144,232,.06);padding:1
 .card-x:active{transform:scale(.9);background:rgba(255,123,146,.22);color:#E5476A}
 .set-line.col{flex-direction:column;align-items:stretch;gap:7px}
 .set-line.col>span{font-size:13px;font-weight:800;color:var(--ink)}
+/* v1.53r⑯：AI 设置四个输入框加宽到整行，折叠标题与 set-line 标签同字体 */
+#aiProxyCard .set-line.col>input{width:100%;box-sizing:border-box;height:44px;font-size:14px;font-weight:600;text-align:left;padding:0 12px}
+#aiProxyCard details>summary{font-size:13px;font-weight:800;color:var(--ink);padding:9px 0;border-bottom:1px dashed var(--line);cursor:pointer}
 .set-line textarea{width:100%;border-radius:11px;background:rgba(46,144,232,.05);border:1px solid rgba(46,144,232,.18);padding:9px 11px;font-size:12.5px;line-height:1.7;color:var(--ink);font-weight:600;resize:vertical;box-sizing:border-box}
 .hint.ok{color:#1F9E7A;font-weight:800}
 .seg-row{display:flex;flex-wrap:wrap;gap:10px}
