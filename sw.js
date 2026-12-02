@@ -1,5 +1,5 @@
 /* 喵上岸 28考研工作台 — Service Worker（离线缓存 + 安装支持） */
-const CACHE = 'kaoyan28-v54';   // v1.53r⑭：修复首页累计有数但单词页累计已学 0——r⑫ 损坏存档的 learned 全空时按 dailyStudy 历史背词数一次性回填。data-en.js network-first。
+const CACHE = 'kaoyan28-v55';   // v1.53r⑮：倒计时+1、重复计划搜索、硬件返回、例句短句、AI直连 DeepSeek/中转站。data-en.js/styles.css network-first。
 
 const ASSETS = [
   './',
@@ -46,9 +46,10 @@ self.addEventListener('fetch', (e) => {
   const isNav = e.request.mode === 'navigate';
   const isAppJs = /\/js\/app\.js($|\?)/.test(url.pathname);
   const isDataEn = /\/js\/data-en\.js($|\?)/.test(url.pathname);
-  // index.html / js/app.js / js/data-en.js：network-first——先试网络，失败再回退缓存。
+  const isCss = /\/styles\.css($|\?)/.test(url.pathname);
+  // index.html / js/app.js / js/data-en.js / styles.css：network-first——先试网络，失败再回退缓存。
   // 这样每次重新部署后，手机端（已安装 PWA）刷新一次即可拿到新版，不再被旧缓存卡住。
-  if (isNav || isAppJs || isDataEn) {
+  if (isNav || isAppJs || isDataEn || isCss) {
     e.respondWith(
       fetch(e.request).then((res) => {
         if (res && res.status === 200) {
