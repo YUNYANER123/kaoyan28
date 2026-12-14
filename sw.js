@@ -1,5 +1,5 @@
 /* 喵上岸 28考研工作台 — Service Worker（离线缓存 + 安装支持） */
-const CACHE = 'kaoyan28-v57';   // v1.53r⑰：全量释义去重简化、清音标/附录/专有名词垃圾；881 条例句换真实双语短句。data-en.js/styles.css network-first。
+const CACHE = 'kaoyan28-v58';   // v1.53r⑱：修正 -ly 错译、统一 a./ad. 词性、清理错词与异常变体，补齐例句译文。data-en.js/js/app.js network-first。
 
 const ASSETS = [
   './',

@@ -930,12 +930,13 @@
   // r④ 把它们放在 reanchorWords 附近（本文件后面 ~4800 字符），而 load() 是顶层立即执行的：
   // migrate() → reanchorWords() 访问尚在暂时性死区(TDZ)的 const → ReferenceError →
   // 被 load() 的空 catch 吞掉 → defaults() → 用户重进 App 后数据全归零。
-  const WORDS_VER = '8767-v1.53r12';   // v1.53r⑫：去重 47 个重复词条（8814→8767），旧存档需按 LEGACY_WORDS_8814 重锚定
+  const WORDS_VER = '8759-v1.53r18';   // v1.53r⑱：清理 8 个错词/重复变体（8767→8759），旧存档按 LEGACY_WORDS_8767 + R18_ALIASES 重锚定
   const LEARN_REPAIR_VER = 'r14-daily-backfill-v1'; // v1.53r⑭：修复 r⑫ 损坏存档「首页累计有数、单词页 learned 空」
   const LEGACY_LISTS = {
     8814: (typeof LEGACY_WORDS_8814 !== 'undefined' ? LEGACY_WORDS_8814 : null),
     9205: (typeof LEGACY_WORDS_9205 !== 'undefined' ? LEGACY_WORDS_9205 : null),
-    9232: (typeof LEGACY_WORDS_9232 !== 'undefined' ? LEGACY_WORDS_9232 : null)
+    9232: (typeof LEGACY_WORDS_9232 !== 'undefined' ? LEGACY_WORDS_9232 : null),
+    8767: (typeof LEGACY_WORDS_8767 !== 'undefined' ? LEGACY_WORDS_8767 : null)
   };
   let _saveError = '';
   let _lastLoadError = '';
@@ -1046,6 +1047,21 @@
   }
   // v1.53r④：跨版本还原已背/标星/三轮强化进度 —— 旧版按「单词位置下标」存进度，词表删词/重排后下标错位。
   // 修复：导入/启动(migrate)时，若检测到旧版(词表更大)备份，用内嵌的旧版词表把每个旧下标还原成单词，再在当前词表里查新位置；查不到(被删的词)就丢弃。当前版本导出的备份带 wordsVer 戳，戳一致则跳过重锚定。
+  // v1.53r⑱：旧词形 → 新词形。旧存档下标先还原为旧词，再按别名映射到当前标准词，避免删词/改词形导致标星与已学丢失。
+  const R18_ALIASES = {
+    'vari': 'vary',
+    'unrecognized-ised': 'unrecognized',
+    'idealised-ized': 'idealized',
+    'personalised-ized': 'personalised',
+    'connection-xion': 'connection',
+    'fertiliser-izer': 'fertiliser',
+    'specialization-isation': 'specialization',
+    'recommendati': 'recommendation',
+    'caf': 'cafe',
+    'axeax': 'ax',
+    'hihey': 'hi',
+    'oclock': "o'clock"
+  };
   function reanchorWords(w) {
     const idxAll = [].concat(w.learned || [], w.favs || [], (w.rounds && w.rounds.length ? w.rounds.flat() : []), w.ultimate || [], [w.idx || 0]).filter(function (x) { return typeof x === 'number' && !isNaN(x); });
     const maxIdx = idxAll.length ? Math.max.apply(null, idxAll) : -1;
@@ -1057,6 +1073,7 @@
     // 绝不能落进下面 maxIdx<=9205 的分支误用 9205 词表（会把进度全映射错）。
     const oldVer = (w.wordsVer || '');
     if (oldVer.indexOf('8814') === 0) legacy = LEGACY_LISTS[8814];
+    if (oldVer.indexOf('8767') === 0) legacy = LEGACY_LISTS[8767];
     if (!legacy) {
       if (maxIdx <= 9205) legacy = LEGACY_LISTS[9205];
       else if (maxIdx <= 9232) legacy = LEGACY_LISTS[9232];
@@ -1068,9 +1085,11 @@
     let dropped = 0;
     const remap = function (oldIdx) {
       if (typeof oldIdx !== 'number' || oldIdx < 0 || oldIdx >= legacy.length) return -1;
-      const wd = legacy[oldIdx];
+      const wd0 = legacy[oldIdx];
+      const wd = (wd0 in R18_ALIASES) ? R18_ALIASES[wd0] : wd0;
       if (wd in curMap) return curMap[wd];
-      const wdl = wd.toLowerCase(); // 兜底：v1.53r 把月份/星期首字母大写(sunday→Sunday)，纯大小写差异应视为同一词
+      const wdl0 = String(wd0).toLowerCase(); // 兜底：v1.53r 把月份/星期首字母大写(sunday→Sunday)，纯大小写差异应视为同一词
+      const wdl = (wdl0 in R18_ALIASES) ? R18_ALIASES[wdl0] : wdl0;
       return (wdl in curMapL) ? curMapL[wdl] : -1;
     };
     const filt = function (arr) { return (arr || []).map(remap).filter(function (i) { return i >= 0; }); };
