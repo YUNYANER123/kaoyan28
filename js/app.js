@@ -1020,7 +1020,7 @@
       memoFolders: [{ id: 'default', name: '默认文件夹' }],
       memos: [],                   // 📝 备忘录：[{id,folderId,text,ts}]
       countdowns: [],              // 📆 倒数日：富类型（见 openCdEdit）
-      widgetCd: { cd1: [], cd2: [], cd4: [], cd8: [] },  // 🖥️ v1.53r⑲：四个倒数日桌面组件各自要显示的倒数日 id（空数组=自动取前 N 个）
+      widgetCd: { cd1: [], cd2: [], cd4: [] },  // 🖥️ v1.53r㉒：三个倒数日桌面组件各自要显示的倒数日 id（空数组=自动取前 N 个）
       majorData: {},               // {bookName: {points:[{t,c}], choice:[{q,o,k,s,src}], judge:[{q,a,s,src}], short:[{q,a,src}]}}
       aiBank: {},                  // AI 扩充题库 {key:[条目]}，英语/数学/专业课通用
       aiShown: {},                 // {key:{d,ids,seen}} 已展示过的条目，用于「刷完一轮才重复」
@@ -1101,6 +1101,28 @@
     const ni2 = remap(w.idx); if (ni2 >= 0) w.idx = ni2;
     if (w.idx < 0 || w.idx >= EN_WORDS.length) w.idx = 0;
     return dropped;
+  }
+  // v1.53r㉒：旧词表删重时，多个旧下标可能映射到同一个新词，learned 等数组会出现重复。
+  // 这会让「累计已学 = learned.length」大于真实已背词数，也让「回到当前」跳到更早位置。
+  // 这里统一按首次出现去重，并剔除越界下标；对当前版本存档同样生效。
+  function normalizeWordProgress(w) {
+    if (!w) return 0;
+    let removed = 0;
+    const uniq = (arr) => {
+      const src = Array.isArray(arr) ? arr : [];
+      const seen = Object.create(null), out = [];
+      for (const i of src) {
+        if (typeof i !== 'number' || !isFinite(i) || i < 0 || i >= EN_WORDS.length || seen[i]) { removed++; continue; }
+        seen[i] = 1; out.push(i);
+      }
+      return out;
+    };
+    w.learned = uniq(w.learned);
+    w.favs = uniq(w.favs);
+    w.rounds = (Array.isArray(w.rounds) && w.rounds.length ? w.rounds : [[], [], []]).map(uniq);
+    w.ultimate = uniq(w.ultimate);
+    if (typeof w.idx !== 'number' || !isFinite(w.idx) || w.idx < 0 || w.idx >= EN_WORDS.length) w.idx = 0;
+    return removed;
   }
   // v1.53r⑭：r⑫ 的 LEGACY_WORDS_8814 漏写 split(" ") 时，旧备份的
   // learned/favs/rounds/ultimate/idx 会被全部映射空；但 dailyStudy 的每日 wordCount 没坏，
@@ -1194,18 +1216,19 @@
       ld: (c && c.ld) || 1,
       lLeap: !!(c && c.lLeap),
       refYear: (c && c.refYear) || (new Date().getFullYear()),
+      term: (c && c.term) || 0,   // v1.53r㉒：迁移不能丢节气字段，否则节气生日会变成「?岁生日 已过去」
       repeat: (c && c.repeat) || 'none',
       top: !!(c && c.top),
       ts: (c && c.ts) || Date.now(),
     }));
     // v1.53m③：三个倒数日桌面组件的显示选择（空数组=自动按列表顺序取前 N 个）；顺手剔除已删除倒数日的残留 id
+    // v1.53r㉒：用户要求移除 8 项组件，旧存档里的 cd8 直接丢弃。
     const _wcd = (s.widgetCd && typeof s.widgetCd === 'object') ? s.widgetCd : {};
     const _cdIds = {}; merged.countdowns.forEach((c) => { _cdIds[c.id] = 1; });
     merged.widgetCd = {
       cd1: (Array.isArray(_wcd.cd1) ? _wcd.cd1 : []).filter((x) => _cdIds[x]),
       cd2: (Array.isArray(_wcd.cd2) ? _wcd.cd2 : []).filter((x) => _cdIds[x]),
       cd4: (Array.isArray(_wcd.cd4) ? _wcd.cd4 : []).filter((x) => _cdIds[x]),
-      cd8: (Array.isArray(_wcd.cd8) ? _wcd.cd8 : []).filter((x) => _cdIds[x]),
     };
     if (merged.examDate && merged.examDate.length >= 10) {
       merged.examDate = merged.examDate.slice(0, 10) + 'T00:00:00';
@@ -1213,6 +1236,7 @@
     // v1.53r④：跨版本进度重锚定（词表删词/重排后，按位置下标的旧备份会错位；用内嵌旧词表还原成单词再映射新位置）
     reanchorWords(merged.words);
     repairLearnedFromDaily(merged.words, merged);
+    normalizeWordProgress(merged.words);   // r㉒：去重后累计已学与首个未背位置一致
     merged.words.wordsVer = WORDS_VER;
     return merged;
   }
@@ -1637,7 +1661,7 @@
     } catch (e) {}
 
     // 6) v1.53r⑲：四个倒数日桌面组件的数据（按该组件的选择取，天数按 ds 这一天算）
-    const cdWidgets = { cd1: cdWidgetPick(1, ds), cd2: cdWidgetPick(2, ds), cd4: cdWidgetPick(4, ds), cd8: cdWidgetPick(8, ds) };
+    const cdWidgets = { cd1: cdWidgetPick(1, ds), cd2: cdWidgetPick(2, ds), cd4: cdWidgetPick(4, ds) };
 
     return { plan: plan, life: life, spellPool: spellPool, math: math, majorPoints: majPoints, majorQuiz: majQuiz, cdWidgets: cdWidgets };
   }
@@ -3033,13 +3057,20 @@
       return cdSortVal(a, ref) - cdSortVal(b, ref);
     });
   }
+  // v1.53r㉒：统一倒数日名称。节气生日不再算岁数，直接显示节气名，避免旧数据缺 term 时变成「?岁生日」。
+  function cdDisplayName(c, info) {
+    if (c.type !== 'birthday') return c.name || '';
+    if (c.cal === 'term') {
+      const termName = (CD_TERM_NAMES && CD_TERM_NAMES[(c.term || 1) - 1]) || '节气';
+      return (c.person || '') + '的' + termName + '生日';
+    }
+    return (c.person || '') + '的' + (info && info.age != null ? info.age : '?') + '岁生日';
+  }
   // 单个倒数日 → 组件行数据（dnum/dunit 拆开，原生端大号数字 + 小号单位）
   function cdWidgetItem(c, ref) {
     const info = cdListInfo(c, ref);
     const t = CD_TYPES[c.type] || CD_TYPES.countdown;
-    const nm = c.type === 'birthday'
-      ? ((c.person || '') + '的' + (info.age != null ? info.age : '?') + '岁生日')
-      : (c.name || '');
+    const nm = cdDisplayName(c, info);
     const d = info.days;
     const dnum = (d === null) ? '—' : (d === 0 ? '今天' : String(Math.abs(d)));
     const dunit = (d === null) ? '' : (d === 0 ? '🎉' : (d > 0 ? '天后' : '天前'));
@@ -3054,6 +3085,9 @@
     if (sel.length) {
       const map = {}; all.forEach((c) => { map[c.id] = c; });
       list = sel.map((id) => map[id]).filter(Boolean);
+      // r㉒：少选时不用“空位”，按当前列表顺序补满；用户勾选的仍排在最前。
+      const picked = Object.create(null); list.forEach((c) => { picked[c.id] = 1; });
+      for (const c of all) { if (list.length >= n) break; if (!picked[c.id]) { list.push(c); picked[c.id] = 1; } }
     }
     if (!list.length) list = all;           // 未配置 → 自动按列表顺序取前 N 个
     return list.slice(0, n).map((c) => cdWidgetItem(c, refD));
@@ -3077,16 +3111,18 @@
 .cdw-tip{font-size:11.5px;color:#8aa0b5;line-height:1.7}`;
     document.head.appendChild(st);
   }
-  const CDW_LABEL = { 1: '倒数日（1 个）', 2: '倒数日（2 个）', 4: '倒数日（4 个）', 8: '倒数日（8 个）' };
+  const CDW_LABEL = { 1: '倒数日（1 个）', 2: '倒数日（2 个）', 4: '倒数日（4 个）' };
   function openCdWidgetCfg() {
     injectCdWidgetStyle();
-    if (!store.widgetCd) store.widgetCd = { cd1: [], cd2: [], cd4: [], cd8: [] };
-    if (!Array.isArray(store.widgetCd.cd8)) store.widgetCd.cd8 = [];
+    if (!store.widgetCd) store.widgetCd = { cd1: [], cd2: [], cd4: [] };
     const render = () => {
+      // r㉒：勾选后整页重绘，先记住滚动位置，避免“点一个就回到最顶端”。
+      const prevBody = document.querySelector('#modalMask .modal-body');
+      const prevTop = prevBody ? prevBody.scrollTop : 0;
       const all = cdSortedAll(null);
-      const body = [1, 2, 4, 8].map((n) => {
+      const body = [1, 2, 4].map((n) => {
         const sel = store.widgetCd['cd' + n] || [];
-        const shown = sel.length ? Math.min(sel.length, n) : Math.min(n, all.length);
+        const shown = Math.min(n, all.length);   // r㉒：少选也会按列表顺序补满
         const rows = all.length ? all.map((c) => {
           const t = CD_TYPES[c.type] || CD_TYPES.countdown;
           const on = sel.indexOf(c.id) >= 0;
@@ -3103,10 +3139,11 @@
       }).join('');
       openModal('🖥️ 桌面组件显示设置', `
         <div class="cdw">${body}
-        <div class="cdw-tip">四个组件分别是 2×2（1 个）/ 4×2（2 个）/ 4×3（4 个）/ 4×3（8 个，两列四行）。不勾选就是「自动」，按倒数日列表的顺序取前 N 个。设置后回到桌面，组件会自动刷新。</div>
+        <div class="cdw-tip">三个组件分别是 2×2（1 个）/ 4×2（2 个）/ 4×3（4 个）。不勾选就是「自动」，按倒数日列表顺序取前 N 个；少选时也会按列表顺序补满。设置后回到桌面，组件会自动刷新。</div>
         <div class="btn-row"><button class="gbtn" id="cdwDone">完成</button></div>
       </div>`, 'lg');
       const m = document.getElementById('modalMask'); if (!m) return;
+      const newBody = m.querySelector('.modal-body'); if (newBody) newBody.scrollTop = prevTop;
       // v1.53n：× / 点遮罩 / 手机返回键 → 回倒数日列表（不直接退回计划页）
       window._modalBackTo = openCdList;
       const xb = m.querySelector('.modal-x');
@@ -3131,13 +3168,16 @@
     };
     render();
   }
-  function openCdList() {
+  function openCdList(opts) {
     if (window.cdTick) { clearInterval(window.cdTick); window.cdTick = null; }
     injectPlanMoreStyle();
-    // v1.53j①：顶部筛选——默认 cdFilter=null 显示全部；点击某类筛选，再次点击同一类取消回全部
-    let cdFilter = null;
-    let cdReverse = false;   // v1.53n：默认正序；点击切换倒序（置顶组不变，其余反转）
+    // v1.53j①：顶部筛选——默认 null 显示全部；点击某类筛选，再次点击同一类取消回全部
+    // v1.53r㉒：筛选/排序状态跨重绘保留，删除、编辑、打印返回后仍停在原分类。
+    const st = window._cdListState || {};
+    let cdFilter = (opts && ('filter' in opts)) ? opts.filter : (st.filter || null);
+    let cdReverse = (opts && ('reverse' in opts)) ? opts.reverse : !!st.reverse;
     const render = () => {
+      window._cdListState = { filter: cdFilter, reverse: cdReverse };
       // v1.53f：先按置顶（top 的强制最前），置顶组内部与非置顶组一样按剩余天数排序
       const list = (store.countdowns || []).slice().sort((a, b) => {
         const ta = a.top ? 0 : 1, tb = b.top ? 0 : 1;
@@ -3154,7 +3194,7 @@
         const bgCls = c.type === 'birthday'
           ? ((c.gender === '男' || c.gender === 'm') ? 'bd-m' : (c.gender === '女' || c.gender === 'f') ? 'bd-f' : 'tbg-birthday')
           : ('tbg-' + c.type);
-        const nm = c.type === 'birthday' ? ((c.person || '') + '的' + (info.age != null ? info.age : '?') + '岁生日') : c.name;
+        const nm = cdDisplayName(c, info);
         return `<div class="cd-card ${bgCls}${c.top ? ' top' : ''}" data-id="${c.id}">
           <div class="cd-card-main" data-id="${c.id}">
             <div class="cd-tags"><div class="cd-type-tag t-${c.type}">${t.icon} ${t.label}</div>${c.top ? '<span class="cd-pin">📌 置顶</span>' : ''}</div>
@@ -3171,6 +3211,7 @@
       const addRow = `<div class="cd-add-row">
         <button type="button" class="cd-sq-btn ${cdReverse ? 'on' : ''}" id="cdSortToggle" title="${cdReverse ? '当前倒序（时间远的在前），点击恢复正序' : '当前正序（时间近的在前），点击切换倒序'}">${cdReverse ? '⇩' : '⇧'}</button>
         <button class="gbtn cd-add-btn" id="cdAddNew">＋ 添加倒数日</button>
+        <button type="button" class="cd-sq-btn" id="cdPrint" title="打印当前分类的倒数日">🖨️</button>
         <button type="button" class="cd-sq-btn" id="cdWcfg" title="桌面组件显示设置">🖥️</button>
       </div>`;
       openModal('📆 倒数日', `
@@ -3181,6 +3222,7 @@
       m.querySelectorAll('.cd-card-main').forEach((el) => el.onclick = () => { const c = (store.countdowns || []).find((x) => x.id === el.dataset.id); if (c) openCdDetail(c); });
       m.querySelectorAll('.cd-more').forEach((b) => b.onclick = (e) => { e.stopPropagation(); openCdItemMenu(b.dataset.id, b); });
       m.querySelector('#cdAddNew').onclick = () => openCdAdd();
+      m.querySelector('#cdPrint').onclick = () => openCdPrint(cdFilter, cdReverse);
       m.querySelector('#cdWcfg').onclick = () => openCdWidgetCfg();
       const stg = m.querySelector('#cdSortToggle');
       if (stg) stg.onclick = () => { cdReverse = !cdReverse; render(); };
@@ -3189,6 +3231,123 @@
     };
     render();
   }
+  // ===== v1.53r㉒：倒数日打印 =====
+  let _cdPrintStyleDone = false;
+  function injectCdPrintStyle() {
+    if (_cdPrintStyleDone) return; _cdPrintStyleDone = true;
+    const st = document.createElement('style');
+    st.textContent = `
+.cdp-item{display:flex;align-items:center;gap:10px;padding:10px 12px;margin-bottom:8px;border:1px solid var(--line);border-radius:14px;cursor:pointer;background:#fff}
+.cdp-item.on{border-color:#2F80ED;background:rgba(46,144,232,.08)}
+.cdp-box{width:24px;height:24px;flex:0 0 auto;border:2px solid #b9c8d8;border-radius:7px;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:900;font-size:16px}
+.cdp-item.on .cdp-box{background:#2F80ED;border-color:#2F80ED}
+.cdp-main{flex:1;min-width:0}
+.cdp-name{font-weight:800;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cdp-sub{font-size:11.5px;color:#8aa0b5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cdp-days{font-size:12.5px;font-weight:800;color:#2F80ED;white-space:nowrap}
+.cdp-days.past{color:#E5476A}`;
+    document.head.appendChild(st);
+  }
+  function openCdPrint(filter, reverse) {
+    injectCdPrintStyle();
+    const all = (store.countdowns || []).slice().sort((a, b) => {
+      const ta = a.top ? 0 : 1, tb = b.top ? 0 : 1;
+      if (ta !== tb) return ta - tb;
+      const base = cdSortVal(a) - cdSortVal(b);
+      if (ta === 0) return base;
+      return reverse ? -base : base;
+    });
+    const list = filter ? all.filter((c) => c.type === filter) : all;
+    const chosen = Object.create(null);
+    const render = () => {
+      const prevBody = document.querySelector('#modalMask .modal-body');
+      const prevTop = prevBody ? prevBody.scrollTop : 0;
+      const rows = list.length ? list.map((c) => {
+        const info = cdListInfo(c), t = CD_TYPES[c.type] || CD_TYPES.countdown;
+        const on = !!chosen[c.id];
+        return `<div class="cdp-item ${on ? 'on' : ''}" data-id="${esc(c.id)}">
+          <span class="cdp-box">${on ? '✓' : ''}</span>
+          <div class="cdp-main"><div class="cdp-name">${esc(cdDisplayName(c, info) || '(未命名)')}</div><div class="cdp-sub">${t.icon} ${t.label} · ${esc(info.sub || '')}</div></div>
+          <div class="cdp-days ${info.days != null && info.days < 0 ? 'past' : ''}">${esc(info.text)}</div>
+        </div>`;
+      }).join('') : '<div class="hint">当前分类还没有倒数日。</div>';
+      const label = filter && CD_TYPES[filter] ? CD_TYPES[filter].label : '全部';
+      openModal('🖨️ 倒数日打印', `
+        <div class="hint">选择「${esc(label)}」中要打印的倒数日；图片顺序与当前列表一致，不含勾选框和 ⋯ 按钮。</div>
+        <div class="cdp-list" style="margin-top:10px">${rows}</div>
+        <div class="btn-row"><button class="gbtn" id="cdPrintGo">打印并保存</button></div>`, 'lg');
+      const m = document.getElementById('modalMask'); if (!m) return;
+      const nb = m.querySelector('.modal-body'); if (nb) nb.scrollTop = prevTop;
+      window._modalBackTo = () => openCdList({ filter: filter, reverse: reverse });
+      const xb = m.querySelector('.modal-x');
+      if (xb) xb.onclick = () => { const f = window._modalBackTo; window._modalBackTo = null; if (f) f(); };
+      m.onclick = (e) => { if (e.target === m) { const f = window._modalBackTo; window._modalBackTo = null; if (f) f(); } };
+      m.querySelectorAll('.cdp-item').forEach((el) => el.onclick = () => {
+        const id = el.dataset.id;
+        if (chosen[id]) delete chosen[id]; else chosen[id] = 1;
+        render();
+      });
+      const go = m.querySelector('#cdPrintGo');
+      if (go) go.onclick = () => {
+        const picked = list.filter((c) => chosen[c.id]);
+        if (!picked.length) { toast('请先选择要打印的倒数日'); return; }
+        exportCdJpg(picked, label);
+      };
+    };
+    render();
+  }
+  function exportCdJpg(list, label) {
+    try {
+      const FONT = '"PingFang SC","Microsoft YaHei","Segoe UI",sans-serif';
+      const W = 720, cardX = 28, cardW = W - 56, cardH = 112, gap = 14;
+      const topPad = 26, headH = 150, listTop = topPad + headH + 20;
+      const H = listTop + list.length * (cardH + gap) + 96;
+      const cv = document.createElement('canvas'), c = cv.getContext('2d');
+      cv.width = W; cv.height = H;
+      const rr = (x, y, w, h, r) => { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); };
+      const bg = c.createLinearGradient(0, 0, 0, H);
+      bg.addColorStop(0, '#D6EBFE'); bg.addColorStop(1, '#B3D9FE');
+      c.fillStyle = bg; c.fillRect(0, 0, W, H);
+      rr(cardX, topPad, cardW, headH, 32); c.fillStyle = '#fff'; c.fill();
+      c.textBaseline = 'alphabetic'; c.textAlign = 'left'; c.fillStyle = '#253247';
+      c.font = '900 46px ' + FONT; c.fillText('📆 倒数日 · ' + label, 68, topPad + 72);
+      c.font = '700 28px ' + FONT; c.fillStyle = '#8a97a8'; c.fillText('共 ' + list.length + ' 项 · ' + todayStr().replace(/-/g, '/'), 68, topPad + 122);
+      let y = listTop;
+      list.forEach((cd) => {
+        const info = cdListInfo(cd), t = CD_TYPES[cd.type] || CD_TYPES.countdown;
+        rr(cardX, y, cardW, cardH, 26); c.fillStyle = '#fff'; c.fill();
+        c.fillStyle = cdTypeBgInt(cd); rr(cardX + 16, y + 18, 128, 34, 14); c.fill();
+        c.fillStyle = '#2f80ed'; c.font = '800 20px ' + FONT; c.fillText(t.icon + ' ' + t.label, cardX + 28, y + 43);
+        c.fillStyle = '#253247'; c.font = '900 34px ' + FONT;
+        const nm = cdDisplayName(cd, info) || '(未命名)';
+        c.fillText(nm.length > 18 ? nm.slice(0, 17) + '…' : nm, cardX + 20, y + 84);
+        c.fillStyle = '#8aa0b5'; c.font = '700 19px ' + FONT;
+        c.fillText(String(info.sub || '').slice(0, 34), cardX + 20, y + 104);
+        c.textAlign = 'right'; c.fillStyle = info.days != null && info.days < 0 ? '#E5476A' : '#2F80ED';
+        c.font = '900 29px ' + FONT; c.fillText(info.text, cardRightSafe(W), y + 74);
+        c.textAlign = 'left';
+        y += cardH + gap;
+      });
+      const drawMascot = (img) => {
+        if (!img) return;
+        const BOX = 64, mx = W - BOX - 18, my = H - BOX - 16;
+        try { c.drawImage(img, mx, my, BOX, BOX); } catch (e) { }
+      };
+      const doExport = () => {
+        const dataUrl = cv.toDataURL('image/jpeg', 0.92);
+        const fname = '喵上岸倒数日_' + todayStr() + '.jpg';
+        nativeSaveImage(dataUrl, fname).then((ok) => {
+          showPlanImgPreview(dataUrl, fname, ok, nativeSaveImage);
+          if (ok) toast('已保存到相册 🖼️');
+        });
+      };
+      const img = new Image();
+      img.onload = () => { drawMascot(img); doExport(); };
+      img.onerror = () => { doExport(); };
+      img.src = 'icons/cat-print.png';
+    } catch (e) { toast('打印失败：' + ((e && e.message) || e)); }
+  }
+  function cardRightSafe(w) { return w - 28; }
   // v1.53d：添加/编辑合并为单页表单——顶部四类型切换按钮（无 emoji，默认倒数日），
   // 事件名/寿星姓名 + 滚轮选日期 + 重复（生日=性别+重复，默认每年不可改）全部同页，不再「继续」跳第二个界面；
   // 点 × / 点遮罩 / 手机返回键 → 返回倒数日列表（window._modalBackTo），不直接退回计划页。
@@ -3276,7 +3435,12 @@
     menu.innerHTML = `<button data-a="edit">✏️ 编辑</button><button data-a="top">📌 置顶</button><button data-a="del">🗑 删除</button>`;
     document.body.appendChild(menu);
     const r = btn.getBoundingClientRect();
-    menu.style.top = (r.bottom + 6) + 'px'; menu.style.left = Math.max(8, r.left - 100) + 'px'; menu.classList.remove('hidden');
+    // r㉒：靠近底部时向上弹出，避免最后一项只看见「编辑」、置顶/删除被裁掉。
+    const mh = menu.offsetHeight || 132, mw = menu.offsetWidth || 132;
+    let top = r.bottom + 6;
+    if (top + mh > window.innerHeight - 8) top = Math.max(8, r.top - mh - 6);
+    let left = Math.max(8, Math.min(window.innerWidth - mw - 8, r.right - mw));
+    menu.style.top = top + 'px'; menu.style.left = left + 'px'; menu.classList.remove('hidden');
     menu.querySelectorAll('button').forEach((b) => b.onclick = () => {
       const a = b.dataset.a; const i = (store.countdowns || []).findIndex((x) => x.id === id);
       if (i < 0) { menu.remove(); return; }

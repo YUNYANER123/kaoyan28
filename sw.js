@@ -1,5 +1,5 @@
 /* 喵上岸 28考研工作台 — Service Worker（离线缓存 + 安装支持） */
-const CACHE = 'kaoyan28-v61';   // v1.53r㉑：开屏语录扩到 146 条并记录最近 24 条避免短期重复；data-common.js/js/app.js/styles.css network-first。
+const CACHE = 'kaoyan28-v62';   // v1.53r㉒：移除 8 项倒数日组件、倒数日菜单/筛选/打印修复、节气生日迁移、累计已学去重。data-common.js/js/app.js/styles.css network-first。
 
 const ASSETS = [
   './',
