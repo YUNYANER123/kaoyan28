@@ -1,5 +1,5 @@
 /* 喵上岸 28考研工作台 — Service Worker（离线缓存 + 安装支持） */
-const CACHE = 'kaoyan28-v60';   // v1.53r⑳：AI 站点配置保存后自动折叠；修复官方域名下选中直连模型仍显示官方免费 AI / 测试连接走错分支。data-en.js/js/app.js/styles.css network-first。
+const CACHE = 'kaoyan28-v61';   // v1.53r㉑：开屏语录扩到 146 条并记录最近 24 条避免短期重复；data-common.js/js/app.js/styles.css network-first。
 
 const ASSETS = [
   './',
@@ -45,11 +45,12 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   const isNav = e.request.mode === 'navigate';
   const isAppJs = /\/js\/app\.js($|\?)/.test(url.pathname);
+  const isDataCommon = /\/js\/data-common\.js($|\?)/.test(url.pathname);
   const isDataEn = /\/js\/data-en\.js($|\?)/.test(url.pathname);
   const isCss = /\/styles\.css($|\?)/.test(url.pathname);
-  // index.html / js/app.js / js/data-en.js / styles.css：network-first——先试网络，失败再回退缓存。
+  // index.html / js/app.js / js/data-common.js / js/data-en.js / styles.css：network-first——先试网络，失败再回退缓存。
   // 这样每次重新部署后，手机端（已安装 PWA）刷新一次即可拿到新版，不再被旧缓存卡住。
-  if (isNav || isAppJs || isDataEn || isCss) {
+  if (isNav || isAppJs || isDataCommon || isDataEn || isCss) {
     e.respondWith(
       fetch(e.request).then((res) => {
         if (res && res.status === 200) {

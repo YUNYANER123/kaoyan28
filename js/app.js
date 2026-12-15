@@ -1918,13 +1918,32 @@
   const SPLASH_CAT = `<img src="icons/cat-splash.png" class="splash-cat-img" alt="" draggable="false">`;
 
   /* ================= 开屏页 ================= */
+  // r㉑：记录最近展示过的语录下标，短期内不重复；库很大时不细究随机均匀，先保证“眼熟感”消失。
+  function pickSplashQuote() {
+    const KEY = 'kaoyan28_quote_hist';
+    const list = (typeof QUOTES !== 'undefined' && Array.isArray(QUOTES) && QUOTES.length)
+      ? QUOTES
+      : ['今天也要好好加油呀。'];
+    let hist = [];
+    try {
+      const raw = JSON.parse(localStorage.getItem(KEY) || '[]');
+      if (Array.isArray(raw)) hist = raw.filter((x) => Number.isInteger(x) && x >= 0 && x < list.length);
+    } catch (e) { hist = []; }
+    const keep = Math.min(24, Math.max(0, list.length - 1));
+    const recent = new Set(hist.slice(-keep));
+    let pool = list.map((_, i) => i).filter((i) => !recent.has(i));
+    if (!pool.length) { hist = []; pool = list.map((_, i) => i); }
+    const idx = pool[Math.floor(Math.random() * pool.length)];
+    try { localStorage.setItem(KEY, JSON.stringify(hist.concat([idx]).slice(-24))); } catch (e) { }
+    return list[idx];
+  }
   function initSplash() {
     $('#splashCat').innerHTML = SPLASH_CAT;
     const now = new Date();
     const wk = ['日', '一', '二', '三', '四', '五', '六'][now.getDay()];
     $('#spDate').textContent = `${now.getFullYear()}年${now.getMonth() + 1}月${now.getDate()}日  周${wk}`;
     $('#spLunar').textContent = '考研倒计时 · 猫猫陪你上岸';
-    $('#spQuote').textContent = QUOTES[Math.floor(Math.random() * QUOTES.length)];
+    $('#spQuote').textContent = pickSplashQuote();
     tickCountdown();
     setInterval(tickCountdown, 1000);
 
