@@ -5753,11 +5753,14 @@
   //  - 'custom'    ：旧版自建 Worker 代理（保留兼容）
   //  - 'none'      ：未配置，AI 不可用
   function aiProviderMode() {
+    const s = store.settings || {};
+    // r⑳：用户显式配置 / 在多站点页选中的直连 API 优先于「官方域名免费 AI」。
+    // 旧逻辑先判域名，导致网页版即使选了站点+模型仍显示官方免费 AI，测试连接也走错分支。
+    if (s.aiBaseUrl && s.aiApiKey) return 'direct';
+    if (s.aiProxyUrl) return 'custom';
     const h = (typeof location !== 'undefined' && location.hostname) || '';
     if (h && (h === OFFICIAL_HOST || /(^|\.)workbuddy\.host$/.test(h))) return 'workbuddy';
-    const s = store.settings || {};
-    if (s.aiBaseUrl && s.aiApiKey) return 'direct';
-    return s.aiProxyUrl ? 'custom' : 'none';
+    return 'none';
   }
   function buildAiApiUrl(base, apiPath) {
     const b = String(base || '').trim().replace(/\/+$/, '');
@@ -7168,16 +7171,25 @@
     if (_aiSiteStyleDone) return; _aiSiteStyleDone = true;
     const st = document.createElement('style');
     st.textContent = `
-.ais-card{border:1px solid rgba(46,144,232,.18);border-radius:14px;padding:12px;margin-bottom:12px;background:rgba(46,144,232,.04)}
-.ais-h{display:flex;align-items:center;justify-content:space-between;font-weight:800;color:#2F80ED;font-size:14px;margin-bottom:8px}
+.ais-card{border:1px solid rgba(46,144,232,.20);border-radius:14px;padding:10px 12px;margin-bottom:10px;background:rgba(46,144,232,.045)}
+.ais-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.ais-name{display:flex;align-items:center;gap:6px;min-width:0;font-weight:800;color:#2F80ED;font-size:14px}
+.ais-name>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ais-badge{font-size:10px;font-weight:700;padding:2px 6px;border-radius:999px;color:#2F80ED;background:rgba(46,144,232,.13);white-space:nowrap}
+.ais-badge.off{color:#e07b39;background:rgba(224,123,57,.13)}
+.ais-actions{display:flex;gap:6px;flex:0 0 auto}
+.ais-mini{border:1px solid var(--line);border-radius:8px;padding:4px 8px;font-size:11px;color:#5b738c;background:transparent;cursor:pointer}
+.ais-models{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.ais-model{position:relative;display:inline-flex;align-items:center;gap:4px;padding:5px 9px;border:1px solid var(--line);border-radius:999px;font-size:12px;line-height:1.3;cursor:pointer;user-select:none;background:rgba(255,255,255,.6)}
+.ais-model input{position:absolute;opacity:0;pointer-events:none}
+.ais-model.on{border-color:#2F80ED;background:rgba(46,144,232,.14);color:#2F80ED;font-weight:800}
+.ais-use{font-size:10px;opacity:.8}
+.ais-edit{display:none;margin-top:10px;padding-top:10px;border-top:1px dashed var(--line)}
+.ais-card.open .ais-edit{display:block}
 .ais-row{display:flex;flex-direction:column;gap:4px;margin-bottom:8px}
 .ais-row>span{font-size:12px;font-weight:700;color:#5b738c}
 .ais-row input,.ais-row textarea{width:100%;box-sizing:border-box;min-height:38px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:13px;background:#fff;color:var(--ink)}
 .ais-row textarea{min-height:62px;resize:vertical;line-height:1.5}
-.ais-models{display:flex;flex-direction:column;gap:4px;margin-top:8px;padding:8px;border-radius:10px;background:#fff}
-.ais-model{display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:9px;font-size:13px;cursor:pointer}
-.ais-model.on{background:rgba(46,144,232,.13);font-weight:800}
-.ais-model input{width:17px;height:17px;accent-color:#2F80ED;flex:0 0 auto}
 .ais-btns{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
 .ais-btns .gbtn{flex:1;min-width:96px}
 .ais-tip{font-size:11.5px;color:#8aa0b5;line-height:1.7;margin:4px 0 12px}`;
@@ -7201,26 +7213,33 @@
     const render = () => {
       const sites = s.aiSites;
       const cards = sites.length ? sites.map((site) => {
-        const models = (site.models || []).length
-          ? (site.models || []).map((m) => {
+        const siteModels = Array.isArray(site.models) ? site.models : [];
+        const configured = !!(String(site.base || '').trim() && String(site.key || '').trim() && siteModels.length);
+        const models = siteModels.length
+          ? siteModels.map((m) => {
               const on = s.aiActive && s.aiActive.siteId === site.id && s.aiActive.model === m;
-              return `<label class="ais-model ${on ? 'on' : ''}"><input type="radio" name="aiActiveModel" data-site="${esc(site.id)}" data-model="${esc(m)}" ${on ? 'checked' : ''}><span>🤖 ${esc(m)}</span></label>`;
+              return `<label class="ais-model ${on ? 'on' : ''}" title="点击切换到此模型"><input type="radio" name="aiActiveModel" data-site="${esc(site.id)}" data-model="${esc(m)}" ${on ? 'checked' : ''}><span>🤖 ${esc(m)}${on ? '<span class="ais-use"> · 使用中</span>' : ''}</span></label>`;
             }).join('')
-          : '<div class="hint">还没有模型名，先在下面「模型名」里每行填一个。</div>';
-        return `<div class="ais-card" data-id="${esc(site.id)}">
-          <div class="ais-h"><span>🌐 ${esc(site.name || '未命名站点')}</span><button class="gbtn" data-del="${esc(site.id)}">删除</button></div>
-          <div class="ais-row"><span>站点名称</span><input data-f="name" value="${esc(site.name || '')}" placeholder="DeepSeek 官方 / 某某中转站"></div>
-          <div class="ais-row"><span>API 主机</span><input data-f="base" type="url" value="${esc(site.base || '')}" placeholder="https://api.deepseek.com"></div>
-          <div class="ais-row"><span>API 路径</span><input data-f="path" value="${esc(site.path || '/v1/chat/completions')}" placeholder="/v1/chat/completions"></div>
-          <div class="ais-row"><span>API 密钥</span><input data-f="key" type="password" value="${esc(site.key || '')}" placeholder="sk-..."></div>
-          <div class="ais-row"><span>模型名（每行一个，可填多个）</span><textarea data-f="models" placeholder="deepseek-flash\ndeepseek-reasoner">${esc((site.models || []).join('\n'))}</textarea></div>
-          <div class="hint">单选下面任一模型，即可把「设置 → AI 生成代理」切换成该站点的该模型。</div>
+          : '<div class="hint">还没有模型名，点「编辑」后在「模型名」里每行填一个。</div>';
+        return `<div class="ais-card ${configured ? '' : 'open'}" data-id="${esc(site.id)}">
+          <div class="ais-head">
+            <div class="ais-name"><span>🌐 ${esc(site.name || '未命名站点')}</span><span class="ais-badge ${configured ? '' : 'off'}">${configured ? '已配置' : '待完善'}</span></div>
+            <div class="ais-actions"><button class="ais-mini" data-edit="${esc(site.id)}">${configured ? '编辑' : '收起'}</button><button class="ais-mini" data-del="${esc(site.id)}">删除</button></div>
+          </div>
           <div class="ais-models">${models}</div>
-          <div class="ais-btns"><button class="gbtn" data-save="${esc(site.id)}">保存此站点</button></div>
+          <div class="ais-edit">
+            <div class="ais-row"><span>站点名称</span><input data-f="name" value="${esc(site.name || '')}" placeholder="DeepSeek 官方 / 某某中转站"></div>
+            <div class="ais-row"><span>API 主机</span><input data-f="base" type="url" value="${esc(site.base || '')}" placeholder="https://api.deepseek.com"></div>
+            <div class="ais-row"><span>API 路径</span><input data-f="path" value="${esc(site.path || '/v1/chat/completions')}" placeholder="/v1/chat/completions"></div>
+            <div class="ais-row"><span>API 密钥</span><input data-f="key" type="password" value="${esc(site.key || '')}" placeholder="sk-..."></div>
+            <div class="ais-row"><span>模型名（每行一个，可填多个）</span><textarea data-f="models" placeholder="deepseek-flash\ndeepseek-reasoner">${esc((site.models || []).join('\n'))}</textarea></div>
+            <div class="hint">填完保存后，这里会收起，只显示站点名称和可选模型。</div>
+            <div class="ais-btns"><button class="gbtn" data-save="${esc(site.id)}">保存此站点</button></div>
+          </div>
         </div>`;
       }).join('') : '<div class="hint">还没有站点。点「＋ 添加站点」开始配置 DeepSeek 官方或任意兼容中转站。</div>';
       openModal('🌐 API 站点与模型', `<div class="ais">
-        <div class="ais-tip">一个站点可保存多个模型名；选中的站点 + 模型会成为「AI 生成代理」当前使用的接口。密钥只存在本机存档，不会写进安装包。</div>
+        <div class="ais-tip">一个站点可保存多个模型名；填完保存后自动折叠，只显示站点名和可选模型。选中的模型会成为「AI 生成代理」当前使用的接口；密钥只存在本机存档。</div>
         ${cards}
         <div class="ais-btns"><button class="gbtn" id="aisAdd">＋ 添加站点</button><button class="gbtn" id="aisDone">完成</button></div>
       </div>`, 'lg');
@@ -7237,6 +7256,11 @@
         site.key = val('key');
         site.models = Array.from(new Set(val('models').split(/[\n,，]+/).map((x) => x.trim()).filter(Boolean)));
       };
+      mask.querySelectorAll('[data-edit]').forEach((b) => b.onclick = () => {
+        const card = b.closest('.ais-card'); if (!card) return;
+        const open = card.classList.toggle('open');
+        b.textContent = open ? '收起' : '编辑';
+      });
       mask.querySelectorAll('[data-save]').forEach((b) => b.onclick = () => {
         const card = b.closest('.ais-card'); const site = s.aiSites.find((x) => x.id === b.dataset.save);
         if (!card || !site) return;
