@@ -938,6 +938,22 @@
     9232: (typeof LEGACY_WORDS_9232 !== 'undefined' ? LEGACY_WORDS_9232 : null),
     8767: (typeof LEGACY_WORDS_8767 !== 'undefined' ? LEGACY_WORDS_8767 : null)
   };
+  // v1.53r⑱：旧词形 → 新词形。必须在 load() 之前初始化，否则旧存档触发 reanchorWords 时会撞 TDZ。
+  // 旧存档下标先还原为旧词，再按别名映射到当前标准词，避免删词/改词形导致标星与已学丢失。
+  const R18_ALIASES = {
+    'vari': 'vary',
+    'unrecognized-ised': 'unrecognized',
+    'idealised-ized': 'idealized',
+    'personalised-ized': 'personalised',
+    'connection-xion': 'connection',
+    'fertiliser-izer': 'fertiliser',
+    'specialization-isation': 'specialization',
+    'recommendati': 'recommendation',
+    'caf': 'cafe',
+    'axeax': 'ax',
+    'hihey': 'hi',
+    'oclock': "o'clock"
+  };
   let _saveError = '';
   let _lastLoadError = '';
   let store = load();
@@ -985,7 +1001,7 @@
       majorFavs: { points: [], choice: [], judge: [], short: [] },  // 专业课收藏（知识点/选择题/判断题/简答题）
       weekReviews: [],
       monthReviews: [],
-      settings: { en: '1', math: '1', books: [], periodHidden: false, aiProxyUrl: '', aiModel: 'deepseek-chat', aiProxyToken: '', aiBaseUrl: '', aiApiPath: '/v1/chat/completions', aiApiKey: '' },
+      settings: { en: '1', math: '1', books: [], periodHidden: false, aiProxyUrl: '', aiModel: 'deepseek-chat', aiProxyToken: '', aiBaseUrl: '', aiApiPath: '/v1/chat/completions', aiApiKey: '', aiSites: [], aiActive: { siteId: '', model: '' } },
       modeCounts: {
         enRead: { easy: 2, hard: 5 },
         enTrans: { easy: 3, hard: 3 },
@@ -1004,7 +1020,7 @@
       memoFolders: [{ id: 'default', name: '默认文件夹' }],
       memos: [],                   // 📝 备忘录：[{id,folderId,text,ts}]
       countdowns: [],              // 📆 倒数日：富类型（见 openCdEdit）
-      widgetCd: { cd1: [], cd2: [], cd4: [] },  // 🖥️ v1.53m③：三个倒数日桌面组件各自要显示的倒数日 id（空数组=自动取前 N 个）
+      widgetCd: { cd1: [], cd2: [], cd4: [], cd8: [] },  // 🖥️ v1.53r⑲：四个倒数日桌面组件各自要显示的倒数日 id（空数组=自动取前 N 个）
       majorData: {},               // {bookName: {points:[{t,c}], choice:[{q,o,k,s,src}], judge:[{q,a,s,src}], short:[{q,a,src}]}}
       aiBank: {},                  // AI 扩充题库 {key:[条目]}，英语/数学/专业课通用
       aiShown: {},                 // {key:{d,ids,seen}} 已展示过的条目，用于「刷完一轮才重复」
@@ -1047,21 +1063,6 @@
   }
   // v1.53r④：跨版本还原已背/标星/三轮强化进度 —— 旧版按「单词位置下标」存进度，词表删词/重排后下标错位。
   // 修复：导入/启动(migrate)时，若检测到旧版(词表更大)备份，用内嵌的旧版词表把每个旧下标还原成单词，再在当前词表里查新位置；查不到(被删的词)就丢弃。当前版本导出的备份带 wordsVer 戳，戳一致则跳过重锚定。
-  // v1.53r⑱：旧词形 → 新词形。旧存档下标先还原为旧词，再按别名映射到当前标准词，避免删词/改词形导致标星与已学丢失。
-  const R18_ALIASES = {
-    'vari': 'vary',
-    'unrecognized-ised': 'unrecognized',
-    'idealised-ized': 'idealized',
-    'personalised-ized': 'personalised',
-    'connection-xion': 'connection',
-    'fertiliser-izer': 'fertiliser',
-    'specialization-isation': 'specialization',
-    'recommendati': 'recommendation',
-    'caf': 'cafe',
-    'axeax': 'ax',
-    'hihey': 'hi',
-    'oclock': "o'clock"
-  };
   function reanchorWords(w) {
     const idxAll = [].concat(w.learned || [], w.favs || [], (w.rounds && w.rounds.length ? w.rounds.flat() : []), w.ultimate || [], [w.idx || 0]).filter(function (x) { return typeof x === 'number' && !isNaN(x); });
     const maxIdx = idxAll.length ? Math.max.apply(null, idxAll) : -1;
@@ -1153,6 +1154,20 @@
     if (/^\/?chat\/completions$/i.test(String(merged.settings.aiApiPath || '').trim())) {
       merged.settings.aiApiPath = '/v1/chat/completions';
     }
+    // v1.53r⑲：多站点 API 配置。旧存档没有这两个字段，补空数组/空对象即可，不动原有直连配置。
+    merged.settings.aiSites = Array.isArray(merged.settings.aiSites)
+      ? merged.settings.aiSites.filter((x) => x && typeof x === 'object')
+      : [];
+    merged.settings.aiSites.forEach((x) => {
+      x.id = String(x.id || ('s' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7)));
+      x.name = String(x.name || '未命名站点');
+      x.base = String(x.base || '');
+      x.path = String(x.path || '/v1/chat/completions');
+      x.key = String(x.key || '');
+      x.models = Array.isArray(x.models) ? x.models.map(String).filter(Boolean) : [];
+    });
+    const aa = merged.settings.aiActive && typeof merged.settings.aiActive === 'object' ? merged.settings.aiActive : {};
+    merged.settings.aiActive = { siteId: String(aa.siteId || ''), model: String(aa.model || '') };
     // 备忘录：旧版单条 store.memo（string）迁移到文件夹结构（migrate 在 load 时调用，uid 尚未初始化，故用本地 genId）
     // v1.53d 关键修复：迁移完成后必须删除旧字段 memo！否则旧字符串一直留在存档里，
     // 每次启动 load() 都会重新走迁移分支，把用户后来新增的 memos / 自建文件夹整体重置清空
@@ -1190,6 +1205,7 @@
       cd1: (Array.isArray(_wcd.cd1) ? _wcd.cd1 : []).filter((x) => _cdIds[x]),
       cd2: (Array.isArray(_wcd.cd2) ? _wcd.cd2 : []).filter((x) => _cdIds[x]),
       cd4: (Array.isArray(_wcd.cd4) ? _wcd.cd4 : []).filter((x) => _cdIds[x]),
+      cd8: (Array.isArray(_wcd.cd8) ? _wcd.cd8 : []).filter((x) => _cdIds[x]),
     };
     if (merged.examDate && merged.examDate.length >= 10) {
       merged.examDate = merged.examDate.slice(0, 10) + 'T00:00:00';
@@ -1620,8 +1636,8 @@
       majQuiz = { choiceCount: cItems.length, judgeCount: jItems.length, questions: cItems.concat(jItems) };
     } catch (e) {}
 
-    // 6) v1.53m③：三个倒数日桌面组件的数据（按该组件的选择取，天数按 ds 这一天算）
-    const cdWidgets = { cd1: cdWidgetPick(1, ds), cd2: cdWidgetPick(2, ds), cd4: cdWidgetPick(4, ds) };
+    // 6) v1.53r⑲：四个倒数日桌面组件的数据（按该组件的选择取，天数按 ds 这一天算）
+    const cdWidgets = { cd1: cdWidgetPick(1, ds), cd2: cdWidgetPick(2, ds), cd4: cdWidgetPick(4, ds), cd8: cdWidgetPick(8, ds) };
 
     return { plan: plan, life: life, spellPool: spellPool, math: math, majorPoints: majPoints, majorQuiz: majQuiz, cdWidgets: cdWidgets };
   }
@@ -3042,13 +3058,14 @@
 .cdw-tip{font-size:11.5px;color:#8aa0b5;line-height:1.7}`;
     document.head.appendChild(st);
   }
-  const CDW_LABEL = { 1: '倒数日（1 个）', 2: '倒数日（2 个）', 4: '倒数日（4 个）' };
+  const CDW_LABEL = { 1: '倒数日（1 个）', 2: '倒数日（2 个）', 4: '倒数日（4 个）', 8: '倒数日（8 个）' };
   function openCdWidgetCfg() {
     injectCdWidgetStyle();
-    if (!store.widgetCd) store.widgetCd = { cd1: [], cd2: [], cd4: [] };
+    if (!store.widgetCd) store.widgetCd = { cd1: [], cd2: [], cd4: [], cd8: [] };
+    if (!Array.isArray(store.widgetCd.cd8)) store.widgetCd.cd8 = [];
     const render = () => {
       const all = cdSortedAll(null);
-      const body = [1, 2, 4].map((n) => {
+      const body = [1, 2, 4, 8].map((n) => {
         const sel = store.widgetCd['cd' + n] || [];
         const shown = sel.length ? Math.min(sel.length, n) : Math.min(n, all.length);
         const rows = all.length ? all.map((c) => {
@@ -3067,7 +3084,7 @@
       }).join('');
       openModal('🖥️ 桌面组件显示设置', `
         <div class="cdw">${body}
-        <div class="cdw-tip">三个组件分别是 2×2（1 个）/ 4×2（2 个）/ 4×3（4 个）。不勾选就是「自动」，按倒数日列表的顺序取前 N 个。设置后回到桌面，组件会自动刷新。</div>
+        <div class="cdw-tip">四个组件分别是 2×2（1 个）/ 4×2（2 个）/ 4×3（4 个）/ 4×3（8 个，两列四行）。不勾选就是「自动」，按倒数日列表的顺序取前 N 个。设置后回到桌面，组件会自动刷新。</div>
         <div class="btn-row"><button class="gbtn" id="cdwDone">完成</button></div>
       </div>`, 'lg');
       const m = document.getElementById('modalMask'); if (!m) return;
@@ -6787,6 +6804,14 @@
       periodDays: countPeriodDays(dates), days: dates.length,
       cycleCount: countCycles(dates) };
   }
+  // v1.53r⑲：睡眠建议按本周平均时长给不同提示，不再一律套用平均值
+  function sleepFixText(v) {
+    const n = parseFloat(v);
+    if (!isFinite(n)) return '规律作息，尽量保证约 8 小时睡眠';
+    if (n >= 8 && n <= 12) return `规律作息，保持本周平均 ${v} 小时睡眠`;
+    if (n < 8) return '规律作息，适当多睡一会儿，保证约 8 小时睡眠';
+    return '规律作息，睡眠时长略长，可适当缩短至约 8 小时';
+  }
   function genWeekAuto(anchor) {
     const dates = rangeDates('week', anchor);
     const a = aggregate(dates);
@@ -6803,7 +6828,7 @@
       study: `累计背词 ${a.words} 个、数学作答 ${a.math} 题、专业课题 ${a.major} 题、阅读精读 ${a.readCount} 篇。`,
       life: `运动 ${a.exerciseDays} 天、平均饮水 ${a.avgWater} 杯、平均睡眠 ${a.avgSleep} 小时、大便 ${a.bowel} 次、经期 ${a.periodDays} 天。`,
       prob: probs.join('；') + '。',
-      fix: `① 保持每日打卡；② 针对薄弱项增加专项训练；③ 规律作息，保证约 ${a.avgSleep !== '—' ? a.avgSleep : '7.5'} 小时睡眠。`,
+      fix: `① 保持每日打卡；② 针对薄弱项增加专项训练；③ ${sleepFixText(a.avgSleep)}。`,
       goal: `完成本周未完成计划 ${Math.max(0, a.planTotal - a.planDone)} 项；完成下周计划 ${nwTotal} 项；每日背词≥目标，数学 / 专业课保持题量，阅读不中断。`,
     };
   }
@@ -7137,6 +7162,109 @@
     });
     $('#countSave').onclick = () => { toast('每日题量已保存'); };
   }
+  // ===== v1.53r⑲：多站点 API / 多模型管理页 =====
+  let _aiSiteStyleDone = false;
+  function injectAiSiteStyle() {
+    if (_aiSiteStyleDone) return; _aiSiteStyleDone = true;
+    const st = document.createElement('style');
+    st.textContent = `
+.ais-card{border:1px solid rgba(46,144,232,.18);border-radius:14px;padding:12px;margin-bottom:12px;background:rgba(46,144,232,.04)}
+.ais-h{display:flex;align-items:center;justify-content:space-between;font-weight:800;color:#2F80ED;font-size:14px;margin-bottom:8px}
+.ais-row{display:flex;flex-direction:column;gap:4px;margin-bottom:8px}
+.ais-row>span{font-size:12px;font-weight:700;color:#5b738c}
+.ais-row input,.ais-row textarea{width:100%;box-sizing:border-box;min-height:38px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:13px;background:#fff;color:var(--ink)}
+.ais-row textarea{min-height:62px;resize:vertical;line-height:1.5}
+.ais-models{display:flex;flex-direction:column;gap:4px;margin-top:8px;padding:8px;border-radius:10px;background:#fff}
+.ais-model{display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:9px;font-size:13px;cursor:pointer}
+.ais-model.on{background:rgba(46,144,232,.13);font-weight:800}
+.ais-model input{width:17px;height:17px;accent-color:#2F80ED;flex:0 0 auto}
+.ais-btns{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.ais-btns .gbtn{flex:1;min-width:96px}
+.ais-tip{font-size:11.5px;color:#8aa0b5;line-height:1.7;margin:4px 0 12px}`;
+    document.head.appendChild(st);
+  }
+  function applyAiSiteModel(siteId, model) {
+    const s = store.settings;
+    const site = (s.aiSites || []).find((x) => x.id === siteId);
+    if (!site || !model) return;
+    s.aiBaseUrl = String(site.base || '').trim();
+    s.aiApiPath = String(site.path || '/v1/chat/completions').trim() || '/v1/chat/completions';
+    s.aiApiKey = String(site.key || '').trim();
+    s.aiModel = model;
+    s.aiActive = { siteId: site.id, model: model };
+    save(); renderAiProxyCard(); toast('已切换为 ' + (site.name || '站点') + ' / ' + model);
+  }
+  function openAiSitesPage() {
+    injectAiSiteStyle();
+    const s = store.settings;
+    if (!Array.isArray(s.aiSites)) s.aiSites = [];
+    const render = () => {
+      const sites = s.aiSites;
+      const cards = sites.length ? sites.map((site) => {
+        const models = (site.models || []).length
+          ? (site.models || []).map((m) => {
+              const on = s.aiActive && s.aiActive.siteId === site.id && s.aiActive.model === m;
+              return `<label class="ais-model ${on ? 'on' : ''}"><input type="radio" name="aiActiveModel" data-site="${esc(site.id)}" data-model="${esc(m)}" ${on ? 'checked' : ''}><span>🤖 ${esc(m)}</span></label>`;
+            }).join('')
+          : '<div class="hint">还没有模型名，先在下面「模型名」里每行填一个。</div>';
+        return `<div class="ais-card" data-id="${esc(site.id)}">
+          <div class="ais-h"><span>🌐 ${esc(site.name || '未命名站点')}</span><button class="gbtn" data-del="${esc(site.id)}">删除</button></div>
+          <div class="ais-row"><span>站点名称</span><input data-f="name" value="${esc(site.name || '')}" placeholder="DeepSeek 官方 / 某某中转站"></div>
+          <div class="ais-row"><span>API 主机</span><input data-f="base" type="url" value="${esc(site.base || '')}" placeholder="https://api.deepseek.com"></div>
+          <div class="ais-row"><span>API 路径</span><input data-f="path" value="${esc(site.path || '/v1/chat/completions')}" placeholder="/v1/chat/completions"></div>
+          <div class="ais-row"><span>API 密钥</span><input data-f="key" type="password" value="${esc(site.key || '')}" placeholder="sk-..."></div>
+          <div class="ais-row"><span>模型名（每行一个，可填多个）</span><textarea data-f="models" placeholder="deepseek-flash\ndeepseek-reasoner">${esc((site.models || []).join('\n'))}</textarea></div>
+          <div class="hint">单选下面任一模型，即可把「设置 → AI 生成代理」切换成该站点的该模型。</div>
+          <div class="ais-models">${models}</div>
+          <div class="ais-btns"><button class="gbtn" data-save="${esc(site.id)}">保存此站点</button></div>
+        </div>`;
+      }).join('') : '<div class="hint">还没有站点。点「＋ 添加站点」开始配置 DeepSeek 官方或任意兼容中转站。</div>';
+      openModal('🌐 API 站点与模型', `<div class="ais">
+        <div class="ais-tip">一个站点可保存多个模型名；选中的站点 + 模型会成为「AI 生成代理」当前使用的接口。密钥只存在本机存档，不会写进安装包。</div>
+        ${cards}
+        <div class="ais-btns"><button class="gbtn" id="aisAdd">＋ 添加站点</button><button class="gbtn" id="aisDone">完成</button></div>
+      </div>`, 'lg');
+      const mask = document.getElementById('modalMask'); if (!mask) return;
+      window._modalBackTo = () => { mask.classList.add('hidden'); };
+      const xb = mask.querySelector('.modal-x');
+      if (xb) xb.onclick = () => { window._modalBackTo = null; mask.classList.add('hidden'); };
+      mask.onclick = (e) => { if (e.target === mask) { window._modalBackTo = null; mask.classList.add('hidden'); } };
+      const collect = (card, site) => {
+        const val = (f) => { const el = card.querySelector('[data-f="' + f + '"]'); return el ? el.value.trim() : ''; };
+        site.name = val('name') || '未命名站点';
+        site.base = val('base');
+        site.path = val('path') || '/v1/chat/completions';
+        site.key = val('key');
+        site.models = Array.from(new Set(val('models').split(/[\n,，]+/).map((x) => x.trim()).filter(Boolean)));
+      };
+      mask.querySelectorAll('[data-save]').forEach((b) => b.onclick = () => {
+        const card = b.closest('.ais-card'); const site = s.aiSites.find((x) => x.id === b.dataset.save);
+        if (!card || !site) return;
+        collect(card, site);
+        const stillOn = s.aiActive && s.aiActive.siteId === site.id && site.models.indexOf(s.aiActive.model) >= 0;
+        if (!stillOn) s.aiActive = { siteId: '', model: '' };
+        save(); render(); toast('站点已保存');
+      });
+      mask.querySelectorAll('[data-del]').forEach((b) => b.onclick = () => {
+        if (!confirm('确定删除这个站点？')) return;
+        s.aiSites = s.aiSites.filter((x) => x.id !== b.dataset.del);
+        if (s.aiActive && s.aiActive.siteId === b.dataset.del) s.aiActive = { siteId: '', model: '' };
+        save(); render();
+      });
+      mask.querySelectorAll('input[name="aiActiveModel"]').forEach((r) => r.onchange = () => {
+        applyAiSiteModel(r.dataset.site, r.dataset.model);
+        render();
+      });
+      const add = mask.querySelector('#aisAdd');
+      if (add) add.onclick = () => {
+        s.aiSites.push({ id: 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), name: '新站点', base: '', path: '/v1/chat/completions', key: '', models: [] });
+        save(); render();
+      };
+      const done = mask.querySelector('#aisDone');
+      if (done) done.onclick = () => { window._modalBackTo = null; mask.classList.add('hidden'); renderAiProxyCard(); };
+    };
+    render();
+  }
   // AI 代理设置卡片：仅在「非官方域名」时才有意义，但官方域名下也展示（只读说明）。
   function renderAiProxyCard() {
     const s = store.settings;
@@ -7148,7 +7276,15 @@
     const box = document.getElementById('aiProxyCard');
     if (!box) return;
     const preview = buildAiApiUrl(s.aiBaseUrl || 'https://api.deepseek.com', s.aiApiPath || '/v1/chat/completions');
+    const activeSite = (s.aiSites || []).find((x) => x.id === (s.aiActive && s.aiActive.siteId));
+    const activeTxt = activeSite && s.aiActive && s.aiActive.model
+      ? ('当前选择：' + (activeSite.name || '站点') + ' / ' + s.aiActive.model)
+      : '当前选择：未在多站点页选择模型';
     box.innerHTML = `
+      <div class="set-line col"><span>多站点 API</span>
+        <div class="btn-row"><button class="gbtn" id="aiManageSites">管理站点与模型</button></div>
+        <div class="hint">${esc(activeTxt)}；选好模型后这里会自动切换为对应接口与模型。</div>
+      </div>
       <div class="set-line col"><span>接入方式</span>
         <div class="btn-row">
           <button class="gbtn" id="aiPresetDeepSeek">DeepSeek 官方</button>
@@ -7198,6 +7334,8 @@
     ['aiBaseUrl', 'aiApiPath'].forEach((id) => {
       const el = document.getElementById(id); if (el) el.oninput = updatePreview;
     });
+    const manageBtn = document.getElementById('aiManageSites');
+    if (manageBtn) manageBtn.onclick = () => openAiSitesPage();
     const presetDs = document.getElementById('aiPresetDeepSeek');
     if (presetDs) presetDs.onclick = () => {
       s.aiBaseUrl = 'https://api.deepseek.com'; s.aiApiPath = '/v1/chat/completions';
