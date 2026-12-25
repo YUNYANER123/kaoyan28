@@ -1001,7 +1001,7 @@
       majorFavs: { points: [], choice: [], judge: [], short: [] },  // 专业课收藏（知识点/选择题/判断题/简答题）
       weekReviews: [],
       monthReviews: [],
-      settings: { en: '1', math: '1', books: [], periodHidden: false, aiProxyUrl: '', aiModel: 'deepseek-chat', aiProxyToken: '', aiBaseUrl: '', aiApiPath: '/v1/chat/completions', aiApiKey: '', aiSites: [], aiActive: { siteId: '', model: '' } },
+      settings: { en: '1', math: '1', books: [], periodHidden: false, aiProxyUrl: '', aiModel: 'deepseek-chat', aiProxyToken: '', aiBaseUrl: '', aiApiPath: '/chat/completions', aiApiKey: '', aiSites: [], aiActive: { siteId: '', model: '' } },
       modeCounts: {
         enRead: { easy: 2, hard: 5 },
         enTrans: { easy: 3, hard: 3 },
@@ -1172,19 +1172,17 @@
       aiAutoDay: (s.aiAutoDay && typeof s.aiAutoDay === 'object' && !Array.isArray(s.aiAutoDay)) ? s.aiAutoDay : {},
       weekReviews: s.weekReviews || [], monthReviews: s.monthReviews || {},
     });
-    // v1.53r⑯：旧存档里保存的旧默认路径升级为 /v1/chat/completions（自定义路径不动）。
-    if (/^\/?chat\/completions$/i.test(String(merged.settings.aiApiPath || '').trim())) {
-      merged.settings.aiApiPath = '/v1/chat/completions';
-    }
+    // v1.53r㉕：输入框不再写死 /v1；统一归一为 /chat/completions，实际请求时由 buildAiApiUrl 自动补 /v1。
+    merged.settings.aiApiPath = normalizeApiPath(merged.settings.aiApiPath);
     // v1.53r⑲：多站点 API 配置。旧存档没有这两个字段，补空数组/空对象即可，不动原有直连配置。
     merged.settings.aiSites = Array.isArray(merged.settings.aiSites)
       ? merged.settings.aiSites.filter((x) => x && typeof x === 'object')
       : [];
     merged.settings.aiSites.forEach((x) => {
       x.id = String(x.id || ('s' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7)));
-      x.name = String(x.name || '未命名站点');
+      x.name = String(x.name || '');
       x.base = String(x.base || '');
-      x.path = String(x.path || '/v1/chat/completions');
+      x.path = normalizeApiPath(x.path);
       x.key = String(x.key || '');
       x.models = Array.isArray(x.models) ? x.models.map(String).filter(Boolean) : [];
     });
@@ -2147,10 +2145,11 @@
       `<div class="sw-day"><div class="sw-dot ${w.on ? 'on' : ''} ${w.today ? 'today' : ''}">${w.on ? '✓' : ''}</div><div class="sw-lb">${w.lb}</div></div>`).join('');
 
     // 累计统计
-    let wTotal = 0, mTotal = 0, majTotal = 0;
+    let mTotal = 0, majTotal = 0;
     Object.values(store.dailyStudy).forEach((x) => {
-      wTotal += x.en.wordCount || 0; mTotal += x.math.qDone || 0; majTotal += x.major.qDone || 0;
+      mTotal += x.math.qDone || 0; majTotal += x.major.qDone || 0;
     });
+    const wTotal = wordsLearnedCount();
     const checkinN = Object.keys(store.checkins).length;
 
     // 今日学习统计（仅统计：单词个数 / 高数题数 / 专业课题数 / 连续打卡天数）
@@ -2392,6 +2391,7 @@
   function openStatsWeekPicker() {
     let y = (statsAnchor || new Date()).getFullYear();
     openModal('📅 选择周', `<div id="wkPick"><div class="yp-head"><button class="cal-arrow" data-yp="-1">◀</button><span class="yp-y">${y}</span><button class="cal-arrow" data-yp="1">▶</button></div><div class="wk-grid" id="wkGrid"></div></div>`);
+    setModalBack(() => { const mk = document.getElementById('modalMask'); if (mk) mk.classList.add('hidden'); });
     const render = () => {
       const host = $('#wkGrid'); const mondays = yearWeeks(y); const curK = weekKey(statsAnchor || new Date());
       host.innerHTML = mondays.map((d) => { const k = weekKey(d); const on = k === curK; return `<button class="wk-cell ${on ? 'on' : ''}" data-wk="${dateKey(d)}">${k.replace(y + ' ', '')}</button>`; }).join('');
@@ -2405,6 +2405,7 @@
   function openStatsMonthPicker() {
     let y = (statsAnchor || new Date()).getFullYear();
     openModal('📅 选择月', `<div id="moPick"><div class="yp-head"><button class="cal-arrow" data-yp="-1">◀</button><span class="yp-y">${y}</span><button class="cal-arrow" data-yp="1">▶</button></div><div class="mo-grid" id="moGrid"></div></div>`);
+    setModalBack(() => { const mk = document.getElementById('modalMask'); if (mk) mk.classList.add('hidden'); });
     const render = () => {
       const host = $('#moGrid'); const cur = new Date(); const maxM = (y === cur.getFullYear()) ? cur.getMonth() + 1 : 12; const onK = monthKey(statsAnchor || new Date());
       host.innerHTML = Array.from({ length: maxM }, (_, i) => { const m = i + 1; const k = y + '年' + m + '月'; const on = k === onK; return `<button class="mo-cell ${on ? 'on' : ''}" data-m="${m}">${m}月</button>`; }).join('');
@@ -2418,6 +2419,7 @@
   function openStatsYearPicker() {
     const curY = new Date().getFullYear(); let y = (statsAnchor || new Date()).getFullYear();
     openModal('📅 选择年', `<div id="yrPick"><div class="yp-head"><button class="cal-arrow" data-yp="-1">◀</button><span class="yp-y">${y}</span><button class="cal-arrow" data-yp="1">▶</button></div><div class="yr-grid" id="yrGrid"></div></div>`);
+    setModalBack(() => { const mk = document.getElementById('modalMask'); if (mk) mk.classList.add('hidden'); });
     const render = () => {
       const host = $('#yrGrid');
       host.innerHTML = Array.from({ length: 9 }, (_, i) => { const yy = curY - 4 + i; const on = yy === y; return `<button class="yr-cell ${on ? 'on' : ''}" data-y="${yy}">${yy}年</button>`; }).join('');
@@ -2788,10 +2790,7 @@
       <textarea class="memo-detail-text" id="memoDetailText" placeholder="写点什么…">${esc(memo.text)}</textarea>
       <div class="btn-row"><button class="gbtn" id="memoDetailSave">保存</button><button class="gbtn" id="memoDetailDel">删除</button></div>`, 'lg');
     const m = document.getElementById('modalMask'); if (!m) return;
-    window._modalBackTo = openMemo; // × / 点遮罩 → 回列表
-    const xb = m.querySelector('.modal-x');
-    if (xb) xb.onclick = () => { const bk = window._modalBackTo; window._modalBackTo = null; if (bk) bk(); };
-    m.onclick = (e) => { if (e.target === m) { const bk = window._modalBackTo; window._modalBackTo = null; if (bk) bk(); } };
+    setModalBack(openMemo); // × / 点遮罩 / 硬件返回 → 回备忘列表
     m.querySelector('#memoDetailSave').onclick = () => {
       const ta = m.querySelector('#memoDetailText'); const v = ta.value.trim(); if (!v) { toast('内容不能为空'); return; }
       const i = (store.memos || []).findIndex((x) => x.id === memo.id);
@@ -2818,6 +2817,23 @@
     const days = Math.floor(s / 86400), hrs = Math.floor((s % 86400) / 3600), mins = Math.floor((s % 3600) / 60), secs = s % 60;
     return days + '天' + hrs + '时' + mins + '分' + secs + '秒';
   }
+  // v1.53r㉓：24 节气常用日（SolarLunar 不可用时的兜底），配合 term 反推处理旧存档缺 term 的情况
+  const CD_TERM_FALLBACK = [5,20,4,19,5,20,4,20,5,21,6,21,7,22,7,23,7,23,8,23,7,22,7,21];
+  function cdTermIndex(cd) {
+    const SL = globalThis.SolarLunar;
+    if (cd && cd.term >= 1 && cd.term <= 24) return cd.term;
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec((cd && cd.date) || '');
+    if (m && SL) {
+      const mo = +m[2], day = +m[3], cur = new Date().getFullYear();
+      for (const y of [cd && cd.refYear ? +cd.refYear : +m[1], cur, cur + 1]) {
+        for (let n = (mo - 1) * 2 + 1; n <= mo * 2; n++) {
+          if (SL.getTerm(y, n) === day) return n;
+        }
+      }
+    }
+    if (m) return Math.max(1, Math.min(24, (+m[2] - 1) * 2 + 1));
+    return (cd && cd.term) || 1;
+  }
   function cdNextOccurrence(cd, from) {
     from = from || new Date();
     const f = new Date(from.getFullYear(), from.getMonth(), from.getDate());
@@ -2828,14 +2844,16 @@
       if (cd.repeat === 'yearly') { let y = f.getFullYear(); let c = new Date(y, base.getMonth(), base.getDate()); if (c < f) c = new Date(y + 1, base.getMonth(), base.getDate()); return c; }
       if (cd.repeat === 'monthly') { let y = f.getFullYear(), mo = f.getMonth(); let c = new Date(y, mo, base.getDate()); while (c < f) { mo++; if (mo > 11) { mo = 0; y++; } c = new Date(y, mo, base.getDate()); } return c; }
     } else if (cd.cal === 'term') {
-      // v1.53j⑤：节气生日——每年此节气当天过；节气 n 的月份 = ceil(n/2)，日 = SL.getTerm(y,n)；取下一个未到的节气日
-      if (!SL || !cd.term) return null;
-      const month = Math.ceil(cd.term / 2);
-      let y = f.getFullYear();
-      let day = SL.getTerm(y, cd.term);
-      let c = day > 0 ? new Date(y, month - 1, day) : null;
-      if (!c || c < f) { day = SL.getTerm(y + 1, cd.term); c = day > 0 ? new Date(y + 1, month - 1, day) : null; }
-      return c;
+      // v1.53r㉓：取「下一个未到的节气日」；旧档缺 term 时从日期反推，SL 不可用时用固定节气日兜底；生日永不显示「已过去」。
+      const term = cdTermIndex(cd);
+      const month = Math.ceil(term / 2);
+      for (let y = f.getFullYear(); y <= f.getFullYear() + 2; y++) {
+        let day = SL ? SL.getTerm(y, term) : 0;
+        if (!day || day < 1 || day > 31) day = CD_TERM_FALLBACK[term - 1] || 5;
+        const c = new Date(y, month - 1, day);
+        if (c >= f) return c;
+      }
+      return null;
     } else if (SL) {
       const lm = cd.lm, ld = cd.ld, lLeap = cd.lLeap;
       if (cd.repeat === 'none') { const r = SL.lunar2solar(cd.refYear, lm, ld, lLeap); if (!r || r === -1) return null; const d = new Date(r.cYear, r.cMonth - 1, r.cDay); return d >= f ? d : null; }
@@ -2866,8 +2884,10 @@
   // v1.53m③：ref 为可选参考日期（桌面组件要按未来某一天算天数），不传=今天
   function cdListInfo(cd, ref) {
     const refD = ref || new Date();
-    const occ = cdNextOccurrence(cd, refD);
     const today0 = new Date(refD.getFullYear(), refD.getMonth(), refD.getDate());
+    let occ = cdNextOccurrence(cd, refD);
+    // v1.53r㉓：生日（含节气生日）永远向前倒数，今年过了自动落到明年，不显示「已过去」
+    if (!occ && cd.type === 'birthday') occ = cdNextOccurrence(cd, today0);
     // v1.53d：无重复且已过去 → 右侧统一显示「已经 xx 天」（含农历）
     if (!occ) {
       let base = null;
@@ -2879,7 +2899,7 @@
         const SL = globalThis.SolarLunar;
         if (SL) { const r = SL.lunar2solar(cd.refYear, cd.lm, cd.ld, cd.lLeap); if (r && r !== -1) base = new Date(r.cYear, r.cMonth - 1, r.cDay); }
       }
-      if (!base || isNaN(base)) return { text: '已过去', sub: '', days: null };
+      if (!base || isNaN(base)) return cd.type === 'birthday' ? { text: '就是今天 🎉', sub: '', days: 0, age: 0 } : { text: '已过去', sub: '', days: null };
       const gone = Math.max(0, Math.round((today0 - base) / 86400000));
       return { text: '已经 ' + gone + ' 天', sub: fmtDate(base), days: -gone };
     }
@@ -2893,7 +2913,7 @@
       // v1.53i：副标题按实际发生的农历日期写（钳到当月最后一天显示廿九；闰月生日普通年显示普通月），不再照抄设置的 lm/ld/lLeap
       if (cd.cal === 'lunar') { const SLs = globalThis.SolarLunar; if (SLs) { const L = SLs.solar2lunar(occ.getFullYear(), occ.getMonth() + 1, occ.getDate()); if (L && L !== -1) sub += ' · 农历' + lunarMonthName(L.lMonth, L.isLeap) + lunarDayName(L.lDay); } }
       // v1.53j⑤：节气生日副标题追加节气名（如 2027年6月21日 · 夏至）
-      if (cd.cal === 'term' && cd.term) { sub += ' · ' + (CD_TERM_NAMES[cd.term - 1] || ''); }
+      if (cd.cal === 'term') { const ti = cdTermIndex(cd); sub += ' · ' + (CD_TERM_NAMES[ti - 1] || ''); }
     }
     const text = days > 0 ? ('还有 ' + days + ' 天') : '就是今天 🎉';
     return { text, sub, days, age };
@@ -3057,13 +3077,9 @@
       return cdSortVal(a, ref) - cdSortVal(b, ref);
     });
   }
-  // v1.53r㉒：统一倒数日名称。节气生日不再算岁数，直接显示节气名，避免旧数据缺 term 时变成「?岁生日」。
+  // v1.53r㉓：节气生日也按岁数显示「xx的xx岁生日」，节气名放在副标题；今年节气已过自动取明年继续倒数。
   function cdDisplayName(c, info) {
     if (c.type !== 'birthday') return c.name || '';
-    if (c.cal === 'term') {
-      const termName = (CD_TERM_NAMES && CD_TERM_NAMES[(c.term || 1) - 1]) || '节气';
-      return (c.person || '') + '的' + termName + '生日';
-    }
     return (c.person || '') + '的' + (info && info.age != null ? info.age : '?') + '岁生日';
   }
   // 单个倒数日 → 组件行数据（dnum/dunit 拆开，原生端大号数字 + 小号单位）
@@ -3116,9 +3132,10 @@
     injectCdWidgetStyle();
     if (!store.widgetCd) store.widgetCd = { cd1: [], cd2: [], cd4: [] };
     const render = () => {
-      // r㉒：勾选后整页重绘，先记住滚动位置，避免“点一个就回到最顶端”。
+      // r㉒/r㉗：勾选后整页重绘，同时记住整页和 1/2/4 三个小列表各自的滚动位置
       const prevBody = document.querySelector('#modalMask .modal-body');
       const prevTop = prevBody ? prevBody.scrollTop : 0;
+      const prevListTops = Array.from(document.querySelectorAll('#modalMask .cdw-list')).map((el) => el.scrollTop);
       const all = cdSortedAll(null);
       const body = [1, 2, 4].map((n) => {
         const sel = store.widgetCd['cd' + n] || [];
@@ -3144,11 +3161,13 @@
       </div>`, 'lg');
       const m = document.getElementById('modalMask'); if (!m) return;
       const newBody = m.querySelector('.modal-body'); if (newBody) newBody.scrollTop = prevTop;
-      // v1.53n：× / 点遮罩 / 手机返回键 → 回倒数日列表（不直接退回计划页）
-      window._modalBackTo = openCdList;
-      const xb = m.querySelector('.modal-x');
-      if (xb) xb.onclick = () => { const f = window._modalBackTo; window._modalBackTo = null; if (f) f(); };
-      m.onclick = (e) => { if (e.target === m) { const f = window._modalBackTo; window._modalBackTo = null; if (f) f(); } };
+      const restoreLists = () => {
+        m.querySelectorAll('.cdw-list').forEach((el, i) => { if (prevListTops[i] != null) el.scrollTop = prevListTops[i]; });
+      };
+      restoreLists();
+      requestAnimationFrame(restoreLists);
+      // v1.53r㉔：× / 点遮罩 / 硬件返回 → 回倒数日列表（保留当前分类与排序）
+      setModalBack(() => openCdList(window._cdListState || {}));
       m.querySelectorAll('.cdw-item input').forEach((cb) => cb.onchange = () => {
         const k = 'cd' + cb.dataset.n; const id = cb.dataset.id;
         const arr = (store.widgetCd[k] || []).slice();
@@ -3164,7 +3183,7 @@
         store.widgetCd['cd' + b.dataset.auto] = []; save(); render();
       });
       const done = m.querySelector('#cdwDone');
-      if (done) done.onclick = () => { save(); window._modalBackTo = null; openCdList(); };
+      if (done) done.onclick = () => { save(); window._modalBackTo = null; openCdList(window._cdListState || {}); };
     };
     render();
   }
@@ -3245,10 +3264,14 @@
 .cdp-name{font-weight:800;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cdp-sub{font-size:11.5px;color:#8aa0b5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cdp-days{font-size:12.5px;font-weight:800;color:#2F80ED;white-space:nowrap}
-.cdp-days.past{color:#E5476A}`;
+.cdp-days.past{color:#E5476A}
+.cdp-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.cdp-tab{border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:999px;padding:6px 12px;font-weight:800;font-size:12px;cursor:pointer}
+.cdp-tab.on{background:#2F80ED;border-color:#2F80ED;color:#fff}`;
     document.head.appendChild(st);
   }
-  function openCdPrint(filter, reverse) {
+  let _cdPrintChosen = Object.create(null);
+  function openCdPrint(filter, reverse, restore) {
     injectCdPrintStyle();
     const all = (store.countdowns || []).slice().sort((a, b) => {
       const ta = a.top ? 0 : 1, tb = b.top ? 0 : 1;
@@ -3257,11 +3280,17 @@
       if (ta === 0) return base;
       return reverse ? -base : base;
     });
-    const list = filter ? all.filter((c) => c.type === filter) : all;
-    const chosen = Object.create(null);
+    // v1.53r㉗：保留打印选择状态，打印预览返回时回到打印选择页而不是计划页
+    if (!restore || !window._cdPrintState) window._cdPrintState = { chosen: Object.create(null), tab: null };
+    const state = window._cdPrintState;
+    const chosen = state.chosen;
+    let tab = state.tab;                    // 默认 null = 显示全部
+    const TABS = [['', '全部'], ['countdown', '⏳ 倒数日'], ['memorial', '💝 纪念日'], ['birthday', '🎂 生日'], ['festival', '🎉 节日']];
     const render = () => {
-      const prevBody = document.querySelector('#modalMask .modal-body');
-      const prevTop = prevBody ? prevBody.scrollTop : 0;
+      const list = tab ? all.filter((c) => c.type === tab) : all;
+      const label = tab && CD_TYPES[tab] ? CD_TYPES[tab].label : '全部';
+      const pickedCount = all.filter((c) => chosen[c.id]).length;
+      const tabs = TABS.map(([k, t]) => `<button type="button" class="cdp-tab ${(tab || '') === k ? 'on' : ''}" data-tab="${k}">${t}</button>`).join('');
       const rows = list.length ? list.map((c) => {
         const info = cdListInfo(c), t = CD_TYPES[c.type] || CD_TYPES.countdown;
         const on = !!chosen[c.id];
@@ -3271,80 +3300,143 @@
           <div class="cdp-days ${info.days != null && info.days < 0 ? 'past' : ''}">${esc(info.text)}</div>
         </div>`;
       }).join('') : '<div class="hint">当前分类还没有倒数日。</div>';
-      const label = filter && CD_TYPES[filter] ? CD_TYPES[filter].label : '全部';
       openModal('🖨️ 倒数日打印', `
-        <div class="hint">选择「${esc(label)}」中要打印的倒数日；图片顺序与当前列表一致，不含勾选框和 ⋯ 按钮。</div>
+        <div class="cdp-tabs">${tabs}</div>
+        <div class="hint">当前「${esc(label)}」；切换类别继续勾选，已选项目会保留。共已选 ${pickedCount} 项；图片顺序与当前列表一致，不含勾选框和 ⋯ 按钮。</div>
         <div class="cdp-list" style="margin-top:10px">${rows}</div>
-        <div class="btn-row"><button class="gbtn" id="cdPrintGo">打印并保存</button></div>`, 'lg');
+        <div class="btn-row"><button class="gbtn" id="cdPrintClear">清空选择</button><button class="gbtn" id="cdPrintGo">打印并保存（${pickedCount}）</button></div>`, 'lg');
       const m = document.getElementById('modalMask'); if (!m) return;
-      const nb = m.querySelector('.modal-body'); if (nb) nb.scrollTop = prevTop;
-      window._modalBackTo = () => openCdList({ filter: filter, reverse: reverse });
-      const xb = m.querySelector('.modal-x');
-      if (xb) xb.onclick = () => { const f = window._modalBackTo; window._modalBackTo = null; if (f) f(); };
-      m.onclick = (e) => { if (e.target === m) { const f = window._modalBackTo; window._modalBackTo = null; if (f) f(); } };
+      setModalBack(() => openCdList(window._cdListState || {}));
+      m.querySelectorAll('.cdp-tab').forEach((b) => b.onclick = () => { tab = b.dataset.tab || null; render(); });
       m.querySelectorAll('.cdp-item').forEach((el) => el.onclick = () => {
         const id = el.dataset.id;
         if (chosen[id]) delete chosen[id]; else chosen[id] = 1;
         render();
       });
+      const clr = m.querySelector('#cdPrintClear');
+      if (clr) clr.onclick = () => { for (const k of Object.keys(chosen)) delete chosen[k]; render(); };
       const go = m.querySelector('#cdPrintGo');
       if (go) go.onclick = () => {
-        const picked = list.filter((c) => chosen[c.id]);
+        const picked = all.filter((c) => chosen[c.id]);
         if (!picked.length) { toast('请先选择要打印的倒数日'); return; }
-        exportCdJpg(picked, label);
+        const onlyOneCat = tab && picked.every((c) => c.type === tab);
+        state.tab = tab;
+        exportCdJpg(picked, onlyOneCat ? label : '全部', () => openCdPrint(filter, reverse, true));
       };
     };
     render();
   }
-  function exportCdJpg(list, label) {
+  function exportCdJpg(list, label, backTo) {
     try {
       const FONT = '"PingFang SC","Microsoft YaHei","Segoe UI",sans-serif';
-      const W = 720, cardX = 28, cardW = W - 56, cardH = 112, gap = 14;
-      const topPad = 26, headH = 150, listTop = topPad + headH + 20;
-      const H = listTop + list.length * (cardH + gap) + 96;
+      // v1.53r㉓：对齐计划打印的头卡高度/间距；按类别分色、去掉右侧省略号、天数靠右、小猫按透明边裁切后等比绘制
+      const W = 720, topPad = 28, headH = 320, headGap = 22;
+      const cardX = 28, cardW = W - 56, cardRight = cardX + cardW;
+      const cardH = 180, gap = 24;
+      const listTop = topPad + headH + headGap;
+      const H = listTop + list.length * (cardH + gap) + 120;
       const cv = document.createElement('canvas'), c = cv.getContext('2d');
       cv.width = W; cv.height = H;
       const rr = (x, y, w, h, r) => { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); };
+      const ellipsis = (text, maxW) => {
+        text = String(text == null ? '' : text);
+        if (c.measureText(text).width <= maxW) return text;
+        let s = text;
+        while (s.length > 1 && c.measureText(s + '…').width > maxW) s = s.slice(0, -1);
+        return s + '…';
+      };
+      const STYLE = {
+        memorial:  { bg: '#FFF4E8', stripe: '#F5A623', tagBg: '#FFE3E8', tagFg: '#E5476A' },
+        festival:  { bg: '#F3F0FC', stripe: '#B39DDB', tagBg: '#E3F6E8', tagFg: '#2E9B57' },
+        countdown: { bg: '#EAF6EC', stripe: '#52B788', tagBg: '#DCEEFF', tagFg: '#2F80ED' },
+        birthday:  { bg: '#FFF0F3', stripe: '#F48FB1', tagBg: '#FFE6CC', tagFg: '#D9821A' },
+      };
       const bg = c.createLinearGradient(0, 0, 0, H);
       bg.addColorStop(0, '#D6EBFE'); bg.addColorStop(1, '#B3D9FE');
       c.fillStyle = bg; c.fillRect(0, 0, W, H);
-      rr(cardX, topPad, cardW, headH, 32); c.fillStyle = '#fff'; c.fill();
-      c.textBaseline = 'alphabetic'; c.textAlign = 'left'; c.fillStyle = '#253247';
-      c.font = '900 46px ' + FONT; c.fillText('📆 倒数日 · ' + label, 68, topPad + 72);
-      c.font = '700 28px ' + FONT; c.fillStyle = '#8a97a8'; c.fillText('共 ' + list.length + ' 项 · ' + todayStr().replace(/-/g, '/'), 68, topPad + 122);
+      // 头部大白卡（与计划打印一致的高度与留白）
+      rr(cardX, topPad, cardW, headH, 34); c.fillStyle = '#ffffff'; c.fill();
+      c.textBaseline = 'alphabetic'; c.textAlign = 'left';
+      c.fillStyle = '#253247'; c.font = '900 44px ' + FONT;
+      c.fillText('📆 倒数日 · ' + label, 68, topPad + 92);
+      const pill = '共 ' + list.length + ' 项';
+      c.font = '800 30px ' + FONT;
+      const pw = c.measureText(pill).width + 56;
+      rr(68, topPad + 128, pw, 58, 20); c.fillStyle = '#ddeefc'; c.fill();
+      c.fillStyle = '#2f80ed'; c.fillText(pill, 96, topPad + 168);
+      c.fillStyle = '#8a97a8'; c.font = '700 26px ' + FONT;
+      c.fillText(todayStr().replace(/-/g, '/') + ' · 按当前顺序', 68, topPad + 260);
+      // 倒数日卡片：按类别分色，左侧色条，无右侧 …，天数靠右
       let y = listTop;
       list.forEach((cd) => {
         const info = cdListInfo(cd), t = CD_TYPES[cd.type] || CD_TYPES.countdown;
-        rr(cardX, y, cardW, cardH, 26); c.fillStyle = '#fff'; c.fill();
-        c.fillStyle = cdTypeBgInt(cd); rr(cardX + 16, y + 18, 128, 34, 14); c.fill();
-        c.fillStyle = '#2f80ed'; c.font = '800 20px ' + FONT; c.fillText(t.icon + ' ' + t.label, cardX + 28, y + 43);
-        c.fillStyle = '#253247'; c.font = '900 34px ' + FONT;
-        const nm = cdDisplayName(cd, info) || '(未命名)';
-        c.fillText(nm.length > 18 ? nm.slice(0, 17) + '…' : nm, cardX + 20, y + 84);
-        c.fillStyle = '#8aa0b5'; c.font = '700 19px ' + FONT;
-        c.fillText(String(info.sub || '').slice(0, 34), cardX + 20, y + 104);
-        c.textAlign = 'right'; c.fillStyle = info.days != null && info.days < 0 ? '#E5476A' : '#2F80ED';
-        c.font = '900 29px ' + FONT; c.fillText(info.text, cardRightSafe(W), y + 74);
+        const st = STYLE[cd.type] || STYLE.countdown;
+        rr(cardX, y, cardW, cardH, 28); c.fillStyle = st.bg; c.fill();
+        c.save(); rr(cardX, y, cardW, cardH, 28); c.clip();
+        c.fillStyle = st.stripe; c.fillRect(cardX, y, 12, cardH); c.restore();
+        const tag = t.icon + ' ' + t.label;
+        c.font = '800 22px ' + FONT;
+        const tw = c.measureText(tag).width + 36;
+        rr(cardX + 26, y + 20, tw, 40, 14); c.fillStyle = st.tagBg; c.fill();
+        c.fillStyle = st.tagFg; c.fillText(tag, cardX + 44, y + 48);
+        if (cd.top) {
+          const pin = '📌 置顶', px = cardX + 26 + tw + 12;
+          const pinW = c.measureText(pin).width + 32;
+          rr(px, y + 20, pinW, 40, 14); c.fillStyle = '#FFE7BD'; c.fill();
+          c.fillStyle = '#C97A16'; c.fillText(pin, px + 16, y + 48);
+        }
+        const rightX = W - 58;   // v1.53r㉗：右侧天数往左收一点，不再贴边
+        c.textAlign = 'right';
+        c.fillStyle = info.days != null && info.days < 0 ? '#E5476A' : '#2F80ED';
+        c.font = '900 30px ' + FONT;
+        c.fillText(info.text, rightX, y + 108);
+        const rightW = c.measureText(info.text).width;
         c.textAlign = 'left';
+        const nameX = cardX + 26;
+        c.fillStyle = '#253247'; c.font = '900 34px ' + FONT;
+        c.fillText(ellipsis(cdDisplayName(cd, info) || '(未命名)', rightX - rightW - nameX - 20), nameX, y + 112);
+        c.fillStyle = '#8aa0b5'; c.font = '700 22px ' + FONT;
+        c.fillText(ellipsis(String(info.sub || ''), cardW - 64), nameX, y + 154);
         y += cardH + gap;
       });
+      // 右下角小猫：与计划打印使用同一份 PNG，并裁掉透明边后等比缩放，避免被压瘦
       const drawMascot = (img) => {
         if (!img) return;
-        const BOX = 64, mx = W - BOX - 18, my = H - BOX - 16;
-        try { c.drawImage(img, mx, my, BOX, BOX); } catch (e) { }
+        const BOX = 64, mx = cardRight - BOX - 12, my = H - BOX - 16;
+        try {
+          const oc = document.createElement('canvas'); oc.width = img.naturalWidth; oc.height = img.naturalHeight;
+          const ox = oc.getContext('2d'); ox.drawImage(img, 0, 0);
+          const px = ox.getImageData(0, 0, oc.width, oc.height).data;
+          let x0 = oc.width, y0 = oc.height, x1 = 0, y1 = 0;
+          for (let yy = 0; yy < oc.height; yy++) for (let xx = 0; xx < oc.width; xx++) {
+            if (px[(yy * oc.width + xx) * 4 + 3] > 12) {
+              if (xx < x0) x0 = xx; if (xx > x1) x1 = xx;
+              if (yy < y0) y0 = yy; if (yy > y1) y1 = yy;
+            }
+          }
+          if (x1 <= x0 || y1 <= y0) { c.drawImage(img, mx, my, BOX, BOX); return; }
+          const cw = x1 - x0 + 1, ch = y1 - y0 + 1, s = Math.min(BOX / cw, BOX / ch);
+          const dw = cw * s, dh = ch * s;
+          c.drawImage(oc, x0, y0, cw, ch, mx + (BOX - dw) / 2, my + (BOX - dh) / 2, dw, dh);
+        } catch (e) { c.drawImage(img, mx, my, BOX, BOX); }
       };
       const doExport = () => {
         const dataUrl = cv.toDataURL('image/jpeg', 0.92);
         const fname = '喵上岸倒数日_' + todayStr() + '.jpg';
         nativeSaveImage(dataUrl, fname).then((ok) => {
-          showPlanImgPreview(dataUrl, fname, ok, nativeSaveImage);
+          showPlanImgPreview(dataUrl, fname, ok, nativeSaveImage, backTo);
           if (ok) toast('已保存到相册 🖼️');
         });
       };
-      const img = new Image();
-      img.onload = () => { drawMascot(img); doExport(); };
-      img.onerror = () => { doExport(); };
-      img.src = 'icons/cat-print.png';
+      let _mascot = null;
+      const loadMascot = (cb) => {
+        if (_mascot && _mascot.complete && _mascot.naturalWidth) { cb(_mascot); return; }
+        const img = new Image();
+        img.onload = () => { _mascot = img; cb(img); };
+        img.onerror = () => cb(null);
+        img.src = 'icons/cat-print.png';
+      };
+      loadMascot((img) => { drawMascot(img); doExport(); });
     } catch (e) { toast('打印失败：' + ((e && e.message) || e)); }
   }
   function cardRightSafe(w) { return w - 28; }
@@ -3382,11 +3474,8 @@
         </div>
         <div class="btn-row"><button class="gbtn" id="cdSave">${isNew ? '保存' : '完成'}</button></div>`, 'lg');
       const m = document.getElementById('modalMask'); if (!m) return;
-      // × / 点遮罩 / 手机返回键 → 回倒数日列表
-      window._modalBackTo = openCdList;
-      const xb = m.querySelector('.modal-x');
-      if (xb) xb.onclick = () => { const f = window._modalBackTo; window._modalBackTo = null; if (f) f(); };
-      m.onclick = (e) => { if (e.target === m) { const f = window._modalBackTo; window._modalBackTo = null; if (f) f(); } };
+      // v1.53r㉔：× / 点遮罩 / 硬件返回 → 回倒数日列表（保留当前分类与排序）
+      setModalBack(() => openCdList(window._cdListState || {}));
       initDatePicker(m, draft, draft.type);
       m.querySelector('#cdName').oninput = (e) => { if (isB) draft.person = e.target.value; else draft.name = e.target.value; };
       if (isB) {
@@ -3424,9 +3513,10 @@
     const m = document.getElementById('modalMask'); if (!m) return;
     // v1.53r：未到的才跑每秒倒计时；已过去的(info.days<0)显示「已经 X 天」静态即可
     if (info.days !== null && info.days >= 0) { const big = m.querySelector('#cdBig'); window.cdTick = setInterval(() => { big.textContent = fmtCountdown(cdNextOccurrence(c)); }, 1000); }
-    // v1.53r：✕ 与「返回」都回倒数日列表（不直接退回计划主页面）
-    m.querySelector('.modal-x').onclick = () => openCdList();
-    m.querySelector('#cdBack').onclick = () => openCdList();
+    // v1.53r㉔：✕ / 遮罩 / 硬件返回 /「返回」都回倒数日列表（保留当前分类与排序）
+    const backToCd = () => openCdList(window._cdListState || {});
+    setModalBack(backToCd);
+    m.querySelector('#cdBack').onclick = () => { const f = window._modalBackTo; window._modalBackTo = null; if (f) f(); };
     m.querySelector('#cdEdit').onclick = () => openCdEdit(JSON.parse(JSON.stringify(c)), false);
   }
   function openCdItemMenu(id, btn) {
@@ -3706,7 +3796,7 @@
   }
   // v1.53r⑫：计划图片预览。按用户要求取消「长按再次保存」——只保留下方「下载/再存」按钮，
   // 不再给图片绑定任何长按/右键保存事件（避免误触重复写相册）。
-  function showPlanImgPreview(dataUrl, fname, nativeSave, saveFn) {
+  function showPlanImgPreview(dataUrl, fname, nativeSave, saveFn, backTo) {
     const hint = nativeSave
       ? '✅ 已保存到相册（相册 → Pictures/MiaoShangAn）'
       : '电脑上可点下方按钮下载';
@@ -3715,6 +3805,7 @@
       <div class="hint" style="margin:10px 0 8px">${hint}</div>
       <button class="gbtn plan-img-dl" id="planImgSaveBtn">${nativeSave ? '💾 再保存一份到相册' : '⬇ 下载图片'}</button>
     `, 'lg');
+    if (typeof backTo === 'function') setModalBack(backTo);
     const save = saveFn || nativeSaveImage;
     const btn = document.getElementById('planImgSaveBtn');
     if (btn) btn.onclick = () => {
@@ -4628,28 +4719,33 @@
 
   /* ================= 3. 英语 ================= */
   /* 通用弹窗（查看阅读/精翻/真题例文全文） */
+  // v1.53r㉔：统一设置弹窗返回路由，保证 × / 遮罩 / 安卓硬件返回键都回到同一上级
+  function setModalBack(fn) {
+    window._modalBackTo = fn || null;
+    const mask = document.getElementById('modalMask'); if (!mask) return;
+    const xb = mask.querySelector('.modal-x');
+    if (xb) xb.onclick = () => { const f = window._modalBackTo; window._modalBackTo = null; if (f) f(); };
+    mask.onclick = (e) => { if (e.target === mask) { const f = window._modalBackTo; window._modalBackTo = null; if (f) f(); } };
+  }
   function openModal(title, bodyHTML, sizeCls) {
     if (window.cdTick) { clearInterval(window.cdTick); window.cdTick = null; }
-    window._modalBackTo = null;   // v1.53d：每个弹窗默认无二级返回路由，由特定弹窗（如倒数日表单）自行设置
     if (!document.getElementById('modalLgStyle')) {
       const st = document.createElement('style'); st.id = 'modalLgStyle';
       st.textContent = '.modal.lg{width:100vw;max-width:none;height:100vh;max-height:100vh;border-radius:0;animation:fadeIn .2s ease}.modal.lg .modal-top{padding:16px 18px;border-bottom:1px solid var(--line)}.modal.lg .modal-x{width:38px;height:38px;font-size:20px;border-radius:11px}.modal.lg .modal-body{max-height:none;height:calc(100vh - 64px);overflow-y:auto}';
       document.head.appendChild(st);
     }
     let mask = $('#modalMask');
+    let wasHidden = true, prevScroll = 0, sameTitle = false;
+    if (mask) {
+      wasHidden = mask.classList.contains('hidden');
+      sameTitle = !wasHidden && window._modalTitle === title;
+      const pb = mask.querySelector('.modal-body'); if (pb) prevScroll = pb.scrollTop;
+    }
     if (!mask) {
       mask = document.createElement('div');
       mask.id = 'modalMask'; mask.className = 'modal-mask hidden';
       mask.innerHTML = `<div class="modal"><div class="modal-top"><div class="modal-title"></div><button class="modal-x">✕</button></div><div class="modal-body"></div></div>`;
       document.body.appendChild(mask);
-      mask.onclick = (e) => { if (e.target === mask) { const sp = $('#sentencePop'); if (sp) sp.classList.add('hidden'); mask.classList.add('hidden'); } };
-      mask.querySelector('.modal-x').onclick = () => {
-        const sp = $('#sentencePop'); if (sp) sp.classList.add('hidden');
-        mask.classList.add('hidden');
-      };
-      // 阅读页滑动时关闭句子译文弹窗（满足「滑页即收起译文」）
-      // 注意：只在真实用户手势 / 明显滚动时收起。弹窗展开会引发布局回流并触发一次 scroll，
-      // 若不加过滤会把刚打开的译文立刻收起来（表现为「译文弹窗自动消失」）。
       const mbody = mask.querySelector('.modal-body');
       if (mbody) {
         let lastTop = mbody.scrollTop;
@@ -4658,7 +4754,7 @@
         mbody.addEventListener('touchmove', hidePop, { passive: true });
         mbody.addEventListener('scroll', () => {
           const top = mbody.scrollTop;
-          const fresh = (Date.now() - spShownAt) < 500;   // 弹窗刚打开，忽略伪滚动
+          const fresh = (Date.now() - spShownAt) < 500;
           if (!fresh && Math.abs(top - lastTop) > 24) hidePop();
           lastTop = top;
         }, { passive: true });
@@ -4666,16 +4762,26 @@
     }
     mask.querySelector('.modal').className = 'modal' + (sizeCls === 'lg' ? ' lg' : '');
     mask.querySelector('.modal-title').textContent = title;
+    window._modalTitle = title;
+    // v1.53r㉔：只有打开「新弹窗」才重置返回路由与滚动；同一弹窗重绘保留滚动位置和上一级路由
+    if (!sameTitle) {
+      const oldSb = mask.querySelector('.ais-scrollbar');
+      if (oldSb) { oldSb.remove(); const mb0 = mask.querySelector('.modal-body'); if (mb0) mb0._aiSbBound = false; }
+      window._modalBackTo = null;
+      mask.querySelector('.modal-x').onclick = () => {
+        const sp = $('#sentencePop'); if (sp) sp.classList.add('hidden');
+        mask.classList.add('hidden');
+      };
+      mask.onclick = (e) => { if (e.target === mask) { const sp = $('#sentencePop'); if (sp) sp.classList.add('hidden'); mask.classList.add('hidden'); } };
+    }
     mask.querySelector('.modal-body').innerHTML = bodyHTML;
-    // v1.53d：每次打开都重绑 × / 遮罩为「默认关闭」，防止上一个弹窗（如倒数日表单的「回列表」）的处理器残留
-    mask.querySelector('.modal-x').onclick = () => {
-      const sp = $('#sentencePop'); if (sp) sp.classList.add('hidden');
-      mask.classList.add('hidden');
-    };
-    mask.onclick = (e) => { if (e.target === mask) { const sp = $('#sentencePop'); if (sp) sp.classList.add('hidden'); mask.classList.add('hidden'); } };
-    const _mb = mask.querySelector('.modal-body'); if (_mb) { _mb.scrollTop = 0; }
     mask.classList.remove('hidden');
-    if (_mb) requestAnimationFrame(() => { _mb.scrollTop = 0; });  // 打开即定位到顶部（首行“内容”可见）
+    const _mb = mask.querySelector('.modal-body');
+    const targetScroll = sameTitle ? prevScroll : 0;
+    if (_mb) {
+      _mb.scrollTop = targetScroll;
+      requestAnimationFrame(() => { _mb.scrollTop = targetScroll; });
+    }
   }
 
   function renderEnglish() {
@@ -4829,7 +4935,9 @@
     const clrBtn = host.querySelector('[data-w="clearwords"]');
     if (clrBtn) clrBtn.onclick = () => openWordClearMenu();
   }
-  function totalWords() { return Object.values(store.dailyStudy).reduce((s, x) => s + (x.en.wordCount || 0), 0); }
+  // v1.53r㉕：累计已学统一以「实际背过的单词集合」为准，不再用 dailyStudy 的累加值（会因旧导入/重复计数多出几个）
+  function wordsLearnedCount() { return (store.words && Array.isArray(store.words.learned)) ? store.words.learned.length : 0; }
+  function totalWords() { return wordsLearnedCount(); }
 
   /* ===== v1.53m④：清除单词数据（统计框右侧垃圾桶，两级确认防误删） ===== */
   let _wcClearStyleInjected = false;
@@ -5945,12 +6053,19 @@
     if (h && (h === OFFICIAL_HOST || /(^|\.)workbuddy\.host$/.test(h))) return 'workbuddy';
     return 'none';
   }
+  // v1.53r㉕：路径输入框只填 /chat/completions（不含 /v1）；
+  // 预览和实际请求统一：主机末尾有 /v1 就直接拼，没有就自动补 /v1，确保最终一定是 https://xxx.com/v1/chat/completions。
+  function normalizeApiPath(apiPath) {
+    let p = String(apiPath || '').trim().replace(/^\/+/, '');
+    if (!p) p = 'chat/completions';
+    p = p.replace(/^v1\//i, '');
+    return '/' + p;
+  }
   function buildAiApiUrl(base, apiPath) {
-    const b = String(base || '').trim().replace(/\/+$/, '');
-    let p = String(apiPath || '/v1/chat/completions').trim();
-    if (!p) p = '/v1/chat/completions';
-    if (p.charAt(0) !== '/') p = '/' + p;
-    return b + p;
+    let b = String(base || '').trim().replace(/\/+$/, '');
+    if (!b) return '';
+    if (!/\/v1$/i.test(b)) b += '/v1';
+    return b + normalizeApiPath(apiPath);
   }
   function cloudAvailable() {
     const mode = aiProviderMode();
@@ -7026,8 +7141,9 @@
     if (missC > 0) probs.push(`当月有 ${missC} 天未打卡`);
     if (gap > 0) probs.push(`有 ${gap} 天没有学习记录（${a.noStudy.slice(-6).map((k) => k.slice(5).replace('-', '/')).join('、')}）`);
     if (!probs.length) probs.push('当月学习节奏稳定，值得肯定 🌟');
-    let wTotal = 0, mTotal = 0, majTotal = 0;
-    Object.values(store.dailyStudy).forEach((x) => { wTotal += (x.en && x.en.wordCount) || 0; mTotal += (x.math && x.math.qDone) || 0; majTotal += (x.major && x.major.qDone) || 0; });
+    let mTotal = 0, majTotal = 0;
+    Object.values(store.dailyStudy).forEach((x) => { mTotal += (x.math && x.math.qDone) || 0; majTotal += (x.major && x.major.qDone) || 0; });
+    const wTotal = wordsLearnedCount();
     const checkinN = Object.keys(store.checkins).length;
     const streak = calcStreak();
     return {
@@ -7372,18 +7488,78 @@
 .ais-row{display:flex;flex-direction:column;gap:4px;margin-bottom:8px}
 .ais-row>span{font-size:12px;font-weight:700;color:#5b738c}
 .ais-row input,.ais-row textarea{width:100%;box-sizing:border-box;min-height:38px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:13px;background:#fff;color:var(--ink)}
-.ais-row textarea{min-height:62px;resize:vertical;line-height:1.5}
-.ais-btns{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.ais-url-preview{font-size:11px;color:#2F80ED;background:rgba(46,144,232,.08);border-radius:8px;padding:5px 8px;margin:-3px 0 8px;word-break:break-all}
+.ais-search{display:flex;align-items:center;gap:8px;border:1px solid rgba(46,144,232,.35);border-radius:12px;background:#fff;padding:8px 10px;margin-bottom:12px}
+.ais-search input{flex:1;border:0;outline:0;font-size:14px;color:var(--ink);background:transparent}
+.ais-search-clear{border:0;background:transparent;color:#8aa0b5;font-size:15px;cursor:pointer}
+.ais-res-group{margin-bottom:12px}
+.ais-res-site{font-size:12px;font-weight:800;color:#5b738c;margin:0 0 6px 2px}
+.ais-res-model{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;text-align:left;border:1px solid var(--line);border-radius:10px;padding:9px 11px;margin-bottom:6px;background:#fff;color:var(--ink);font-size:13px;cursor:pointer}
+.ais-res-model.on{border-color:#2F80ED;background:rgba(46,144,232,.12);color:#2F80ED;font-weight:800}
+.ais-btns{display:flex;gap:8px;margin-top:10px}
 .ais-btns .gbtn{flex:1;min-width:96px}
-.ais-tip{font-size:11.5px;color:#8aa0b5;line-height:1.7;margin:4px 0 12px}`;
+.ais-tip{font-size:11.5px;color:#8aa0b5;line-height:1.7;margin:4px 0 12px}
+.modal.lg .ais-scrollbar{position:absolute;right:4px;top:64px;bottom:10px;width:10px;z-index:6;touch-action:none}
+.modal.lg .ais-scrollbar-track{position:absolute;inset:0;border-radius:6px;background:rgba(46,144,232,.10)}
+.modal.lg .ais-scrollbar-thumb{position:absolute;left:1px;right:1px;border-radius:6px;background:rgba(46,144,232,.55);min-height:36px;cursor:pointer}`;
     document.head.appendChild(st);
+  }
+  // v1.53r㉕：AI 站点管理右侧可拖动滚动条
+  function setupAiScrollbar(mask) {
+    const modalEl = mask.querySelector('.modal'), bodyEl = mask.querySelector('.modal-body');
+    if (!modalEl || !bodyEl) return;
+    modalEl.style.position = 'relative';
+    let sb = modalEl.querySelector('.ais-scrollbar');
+    if (!sb) {
+      sb = document.createElement('div'); sb.className = 'ais-scrollbar';
+      sb.innerHTML = '<div class="ais-scrollbar-track"></div><div class="ais-scrollbar-thumb"></div>';
+      modalEl.appendChild(sb);
+    }
+    const thumb = sb.querySelector('.ais-scrollbar-thumb');
+    const update = () => {
+      const max = bodyEl.scrollHeight - bodyEl.clientHeight;
+      sb.style.display = max > 8 ? '' : 'none';
+      const trackH = sb.clientHeight || 1;
+      const th = Math.max(36, Math.min(trackH, Math.round(trackH * bodyEl.clientHeight / Math.max(1, bodyEl.scrollHeight))));
+      const top = max > 0 ? Math.round((trackH - th) * bodyEl.scrollTop / max) : 0;
+      thumb.style.height = th + 'px'; thumb.style.top = top + 'px';
+    };
+    if (!bodyEl._aiSbBound) {
+      bodyEl._aiSbBound = true;
+      bodyEl.addEventListener('scroll', update, { passive: true });
+      let dragging = false, startY = 0, startTop = 0;
+      thumb.addEventListener('pointerdown', (e) => {
+        dragging = true; startY = e.clientY; startTop = bodyEl.scrollTop;
+        try { thumb.setPointerCapture(e.pointerId); } catch (err) { }
+        e.preventDefault(); e.stopPropagation();
+      });
+      thumb.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        const max = bodyEl.scrollHeight - bodyEl.clientHeight;
+        const trackH = sb.clientHeight || 1, th = thumb.offsetHeight || 36;
+        const dy = (e.clientY - startY) * (max / Math.max(1, trackH - th));
+        bodyEl.scrollTop = Math.max(0, Math.min(max, startTop + dy));
+      });
+      const stop = () => { dragging = false; };
+      thumb.addEventListener('pointerup', stop);
+      thumb.addEventListener('pointercancel', stop);
+      sb.addEventListener('pointerdown', (e) => {
+        if (e.target === thumb) return;
+        const r = sb.getBoundingClientRect();
+        const max = bodyEl.scrollHeight - bodyEl.clientHeight;
+        bodyEl.scrollTop = Math.max(0, Math.min(max, ((e.clientY - r.top) / Math.max(1, r.height)) * (bodyEl.scrollHeight)));
+        e.preventDefault();
+      });
+    }
+    requestAnimationFrame(update);
+    return update;
   }
   function applyAiSiteModel(siteId, model) {
     const s = store.settings;
     const site = (s.aiSites || []).find((x) => x.id === siteId);
     if (!site || !model) return;
     s.aiBaseUrl = String(site.base || '').trim();
-    s.aiApiPath = String(site.path || '/v1/chat/completions').trim() || '/v1/chat/completions';
+    s.aiApiPath = normalizeApiPath(site.path);
     s.aiApiKey = String(site.key || '').trim();
     s.aiModel = model;
     s.aiActive = { siteId: site.id, model: model };
@@ -7393,49 +7569,89 @@
     injectAiSiteStyle();
     const s = store.settings;
     if (!Array.isArray(s.aiSites)) s.aiSites = [];
-    const render = () => {
-      const sites = s.aiSites;
-      const cards = sites.length ? sites.map((site) => {
-        const siteModels = Array.isArray(site.models) ? site.models : [];
-        const configured = !!(String(site.base || '').trim() && String(site.key || '').trim() && siteModels.length);
-        const models = siteModels.length
-          ? siteModels.map((m) => {
+    let kw = '';
+    const render = (toBottom) => {
+      const q = kw.trim().toLowerCase();
+      let content = '';
+      if (q) {
+        const groups = [];
+        s.aiSites.forEach((site) => {
+          const sm = Array.isArray(site.models) ? site.models : [];
+          const nameHit = String(site.name || '').toLowerCase().includes(q);
+          const models = nameHit ? sm : sm.filter((m) => String(m).toLowerCase().includes(q));
+          if (models.length) groups.push({ site, models });
+        });
+        content = groups.length ? groups.map(({ site, models }) => `
+          <div class="ais-res-group">
+            <div class="ais-res-site">🌐 ${esc(site.name || '未命名站点')}</div>
+            ${models.map((m) => {
               const on = s.aiActive && s.aiActive.siteId === site.id && s.aiActive.model === m;
-              return `<label class="ais-model ${on ? 'on' : ''}" title="点击切换到此模型"><input type="radio" name="aiActiveModel" data-site="${esc(site.id)}" data-model="${esc(m)}" ${on ? 'checked' : ''}><span>🤖 ${esc(m)}${on ? '<span class="ais-use"> · 使用中</span>' : ''}</span></label>`;
-            }).join('')
-          : '<div class="hint">还没有模型名，点「编辑」后在「模型名」里每行填一个。</div>';
-        return `<div class="ais-card ${configured ? '' : 'open'}" data-id="${esc(site.id)}">
-          <div class="ais-head">
-            <div class="ais-name"><span>🌐 ${esc(site.name || '未命名站点')}</span><span class="ais-badge ${configured ? '' : 'off'}">${configured ? '已配置' : '待完善'}</span></div>
-            <div class="ais-actions"><button class="ais-mini" data-edit="${esc(site.id)}">${configured ? '编辑' : '收起'}</button><button class="ais-mini" data-del="${esc(site.id)}">删除</button></div>
-          </div>
-          <div class="ais-models">${models}</div>
-          <div class="ais-edit">
-            <div class="ais-row"><span>站点名称</span><input data-f="name" value="${esc(site.name || '')}" placeholder="DeepSeek 官方 / 某某中转站"></div>
-            <div class="ais-row"><span>API 主机</span><input data-f="base" type="url" value="${esc(site.base || '')}" placeholder="https://api.deepseek.com"></div>
-            <div class="ais-row"><span>API 路径</span><input data-f="path" value="${esc(site.path || '/v1/chat/completions')}" placeholder="/v1/chat/completions"></div>
-            <div class="ais-row"><span>API 密钥</span><input data-f="key" type="password" value="${esc(site.key || '')}" placeholder="sk-..."></div>
-            <div class="ais-row"><span>模型名（每行一个，可填多个）</span><textarea data-f="models" placeholder="deepseek-flash\ndeepseek-reasoner">${esc((site.models || []).join('\n'))}</textarea></div>
-            <div class="hint">填完保存后，这里会收起，只显示站点名称和可选模型。</div>
-            <div class="ais-btns"><button class="gbtn" data-save="${esc(site.id)}">保存此站点</button></div>
-          </div>
-        </div>`;
-      }).join('') : '<div class="hint">还没有站点。点「＋ 添加站点」开始配置 DeepSeek 官方或任意兼容中转站。</div>';
+              return `<button type="button" class="ais-res-model ${on ? 'on' : ''}" data-switch-site="${esc(site.id)}" data-switch-model="${esc(m)}"><span>🤖 ${esc(m)}${on ? ' · 使用中' : ''}</span><span>切换</span></button>`;
+            }).join('')}
+          </div>`).join('') : '<div class="hint">没有匹配的站点名或模型名。</div>';
+      } else {
+        content = s.aiSites.length ? s.aiSites.map((site) => {
+          const siteModels = Array.isArray(site.models) ? site.models : [];
+          const configured = !!(String(site.base || '').trim() && String(site.key || '').trim() && siteModels.length);
+          const models = siteModels.length
+            ? siteModels.map((m) => {
+                const on = s.aiActive && s.aiActive.siteId === site.id && s.aiActive.model === m;
+                return `<label class="ais-model ${on ? 'on' : ''}" title="点击切换到此模型"><input type="radio" name="aiActiveModel" data-site="${esc(site.id)}" data-model="${esc(m)}" ${on ? 'checked' : ''}><span>🤖 ${esc(m)}${on ? '<span class="ais-use"> · 使用中</span>' : ''}</span></label>`;
+              }).join('')
+            : '<div class="hint">还没有模型名，点「编辑」后在「模型名」里每行填一个。</div>';
+          const urlPreview = buildAiApiUrl(site.base, site.path);
+          return `<div class="ais-card ${configured ? '' : 'open'}" data-id="${esc(site.id)}">
+            <div class="ais-head">
+              <div class="ais-name"><span>🌐 ${esc(site.name || '未命名站点')}</span><span class="ais-badge ${configured ? '' : 'off'}">${configured ? '已配置' : '待完善'}</span></div>
+              <div class="ais-actions"><button class="ais-mini" data-edit="${esc(site.id)}">${configured ? '编辑' : '收起'}</button><button class="ais-mini" data-del="${esc(site.id)}">删除</button></div>
+            </div>
+            <div class="ais-models">${models}</div>
+            <div class="ais-edit">
+              <div class="ais-row"><span>站点名称</span><input data-f="name" value="${esc(site.name || '')}" placeholder="DeepSeek 官方 / 某某中转站"></div>
+              <div class="ais-row"><span>API 主机</span><input data-f="base" type="url" value="${esc(site.base || '')}" placeholder="https://api.deepseek.com"></div>
+              <div class="ais-row"><span>API 路径</span><input data-f="path" value="${esc(site.path || '/chat/completions')}" placeholder="/chat/completions"></div>
+              <div class="ais-url-preview">完整路径：${esc(urlPreview || '请先填写 API 主机')}</div>
+              <div class="ais-row"><span>API 密钥</span><input data-f="key" type="password" value="${esc(site.key || '')}" placeholder="sk-..."></div>
+              <div class="ais-row"><span>模型名（每行一个，可填多个）</span><textarea data-f="models" placeholder="deepseek-flash\ndeepseek-reasoner">${esc((site.models || []).join('\n'))}</textarea></div>
+              <div class="hint">填完保存后，这里会收起，只显示站点名称和可选模型。</div>
+              <div class="ais-btns"><button class="gbtn" data-save="${esc(site.id)}">保存此站点</button></div>
+            </div>
+          </div>`;
+        }).join('') : '<div class="hint">还没有站点。点「＋ 添加站点」开始配置 DeepSeek 官方或任意兼容中转站。</div>';
+      }
       openModal('🌐 API 站点与模型', `<div class="ais">
+        <div class="ais-search"><span>🔍</span><input id="aisSearch" type="text" placeholder="搜索站点名或模型名…" value="${esc(kw)}"><button type="button" class="ais-search-clear" id="aisSearchClear" style="display:${q ? '' : 'none'}">✕</button></div>
         <div class="ais-tip">一个站点可保存多个模型名；填完保存后自动折叠，只显示站点名和可选模型。选中的模型会成为「AI 生成代理」当前使用的接口；密钥只存在本机存档。</div>
-        ${cards}
+        ${content}
         <div class="ais-btns"><button class="gbtn" id="aisAdd">＋ 添加站点</button><button class="gbtn" id="aisDone">完成</button></div>
       </div>`, 'lg');
       const mask = document.getElementById('modalMask'); if (!mask) return;
-      window._modalBackTo = () => { mask.classList.add('hidden'); };
-      const xb = mask.querySelector('.modal-x');
-      if (xb) xb.onclick = () => { window._modalBackTo = null; mask.classList.add('hidden'); };
-      mask.onclick = (e) => { if (e.target === mask) { window._modalBackTo = null; mask.classList.add('hidden'); } };
+      setModalBack(() => { mask.classList.add('hidden'); });
+      const searchInput = mask.querySelector('#aisSearch');
+      if (searchInput) searchInput.oninput = () => {
+        const pos = searchInput.selectionStart;
+        kw = searchInput.value;
+        render();
+        const ni = document.getElementById('aisSearch');
+        if (ni) { ni.focus(); try { ni.setSelectionRange(pos, pos); } catch (e) { } }
+      };
+      const clearBtn = mask.querySelector('#aisSearchClear');
+      if (clearBtn) clearBtn.onclick = () => { kw = ''; render(); const ni = document.getElementById('aisSearch'); if (ni) ni.focus(); };
+      mask.querySelectorAll('[data-switch-site]').forEach((b) => b.onclick = () => {
+        applyAiSiteModel(b.dataset.switchSite, b.dataset.switchModel);
+        render();
+      });
+      const updateSitePreview = (card) => {
+        const b = card.querySelector('[data-f="base"]'), p = card.querySelector('[data-f="path"]'), pv = card.querySelector('.ais-url-preview');
+        if (pv && b && p) pv.textContent = '完整路径：' + (buildAiApiUrl(b.value.trim(), p.value.trim()) || '请先填写 API 主机');
+      };
+      mask.querySelectorAll('.ais-card').forEach(updateSitePreview);
+      mask.querySelectorAll('.ais-card [data-f="base"], .ais-card [data-f="path"]').forEach((el) => el.oninput = () => updateSitePreview(el.closest('.ais-card')));
       const collect = (card, site) => {
         const val = (f) => { const el = card.querySelector('[data-f="' + f + '"]'); return el ? el.value.trim() : ''; };
         site.name = val('name') || '未命名站点';
         site.base = val('base');
-        site.path = val('path') || '/v1/chat/completions';
+        site.path = normalizeApiPath(val('path'));
         site.key = val('key');
         site.models = Array.from(new Set(val('models').split(/[\n,，]+/).map((x) => x.trim()).filter(Boolean)));
       };
@@ -7464,15 +7680,19 @@
       });
       const add = mask.querySelector('#aisAdd');
       if (add) add.onclick = () => {
-        s.aiSites.push({ id: 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), name: '新站点', base: '', path: '/v1/chat/completions', key: '', models: [] });
-        save(); render();
+        s.aiSites.push({ id: 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), name: '', base: '', path: '/chat/completions', key: '', models: [] });
+        save(); render(true);
       };
       const done = mask.querySelector('#aisDone');
       if (done) done.onclick = () => { window._modalBackTo = null; mask.classList.add('hidden'); renderAiProxyCard(); };
+      const sbUpdate = setupAiScrollbar(mask);
+      if (toBottom) {
+        const bodyEl = mask.querySelector('.modal-body');
+        requestAnimationFrame(() => { bodyEl.scrollTop = bodyEl.scrollHeight; if (sbUpdate) sbUpdate(); });
+      }
     };
     render();
   }
-  // AI 代理设置卡片：仅在「非官方域名」时才有意义，但官方域名下也展示（只读说明）。
   function renderAiProxyCard() {
     const s = store.settings;
     const mode = aiProviderMode();
@@ -7482,7 +7702,7 @@
       : '当前：未配置，AI 不可用';
     const box = document.getElementById('aiProxyCard');
     if (!box) return;
-    const preview = buildAiApiUrl(s.aiBaseUrl || 'https://api.deepseek.com', s.aiApiPath || '/v1/chat/completions');
+    const preview = buildAiApiUrl(s.aiBaseUrl || 'https://api.deepseek.com', s.aiApiPath || '/chat/completions');
     const activeSite = (s.aiSites || []).find((x) => x.id === (s.aiActive && s.aiActive.siteId));
     const activeTxt = activeSite && s.aiActive && s.aiActive.model
       ? ('当前选择：' + (activeSite.name || '站点') + ' / ' + s.aiActive.model)
@@ -7502,7 +7722,7 @@
         <input id="aiBaseUrl" type="url" placeholder="https://api.deepseek.com" value="${esc(s.aiBaseUrl || '')}">
       </div>
       <div class="set-line col"><span>API 路径</span>
-        <input id="aiApiPath" type="text" placeholder="/v1/chat/completions" value="${esc(s.aiApiPath || '/v1/chat/completions')}">
+        <input id="aiApiPath" type="text" placeholder="/chat/completions" value="${esc(s.aiApiPath || '/chat/completions')}">
       </div>
       <div class="hint" id="aiApiPreview">预览：${esc(preview)}</div>
       <div class="set-line col"><span>API 密钥</span>
@@ -7533,7 +7753,7 @@
       if (el) el.onchange = () => { fn(el.value.trim()); save(); renderAiProxyCard(); };
     };
     bind('aiBaseUrl', (v) => { s.aiBaseUrl = v; });
-    bind('aiApiPath', (v) => { s.aiApiPath = v || '/v1/chat/completions'; });
+    bind('aiApiPath', (v) => { s.aiApiPath = normalizeApiPath(v); });
     bind('aiApiKey', (v) => { s.aiApiKey = v; });
     bind('aiModel', (v) => { s.aiModel = v || 'deepseek-flash'; });
     bind('aiProxyUrl', (v) => { s.aiProxyUrl = v; });
@@ -7545,13 +7765,13 @@
     if (manageBtn) manageBtn.onclick = () => openAiSitesPage();
     const presetDs = document.getElementById('aiPresetDeepSeek');
     if (presetDs) presetDs.onclick = () => {
-      s.aiBaseUrl = 'https://api.deepseek.com'; s.aiApiPath = '/v1/chat/completions';
+      s.aiBaseUrl = 'https://api.deepseek.com'; s.aiApiPath = '/chat/completions';
       s.aiModel = 'deepseek-flash'; s.aiProxyUrl = '';
       save(); renderAiProxyCard(); toast('已填入 DeepSeek 官方接口');
     };
     const presetRelay = document.getElementById('aiPresetRelay');
     if (presetRelay) presetRelay.onclick = () => {
-      s.aiApiPath = '/v1/chat/completions';
+      s.aiApiPath = '/chat/completions';
       if (!s.aiModel || s.aiModel === 'deepseek-chat') s.aiModel = 'deepseek-chat';
       save(); renderAiProxyCard(); toast('请填写中转站的 API 主机和密钥');
     };

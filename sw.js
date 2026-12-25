@@ -1,5 +1,5 @@
 /* 喵上岸 28考研工作台 — Service Worker（离线缓存 + 安装支持） */
-const CACHE = 'kaoyan28-v62';   // v1.53r㉒：移除 8 项倒数日组件、倒数日菜单/筛选/打印修复、节气生日迁移、累计已学去重。data-common.js/js/app.js/styles.css network-first。
+const CACHE = 'kaoyan28-v67';   // v1.53r㉗：打印头卡去圆环/天数左移/预览返回打印页；节气生日补节气名；组件小列表滚动保持；AI 添加站点到底部。
 
 const ASSETS = [
   './',
